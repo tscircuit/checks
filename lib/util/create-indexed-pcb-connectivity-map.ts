@@ -1,13 +1,13 @@
-import { createTracePortLayerConnectivity } from "./trace-port-layer-connectivity"
 import type { AnyCircuitElement, PcbTrace } from "circuit-json"
 import {
   ConnectivityMap,
-  findConnectedNetworks,
   PcbConnectivityMap,
+  findConnectedNetworks,
 } from "circuit-json-to-connectivity-map"
 import Flatbush from "flatbush"
-import { getViaAndPourConnections } from "./get-via-and-pour-connections"
 import { getTouchingSmtPadConnections } from "./get-touching-smt-pad-connections"
+import { getViaAndPourConnections } from "./get-via-and-pour-connections"
+import { createTracePortLayerConnectivity } from "./trace-port-layer-connectivity"
 
 type TraceSegmentBounds = {
   traceIndex: number
@@ -39,26 +39,53 @@ export function createIndexedPcbConnectivityMap(
     for (let i = 0; i < trace.route.length - 1; i++) {
       const a = trace.route[i]
       const b = trace.route[i + 1]
+      if (a.route_type === "through_pad" || b.route_type === "through_pad")
+        continue
       if (
-        a.route_type !== "wire" ||
-        b.route_type !== "wire" ||
-        a.layer !== b.layer
+        (a.route_type === "via" || b.route_type === "via") &&
+        a.x === b.x &&
+        a.y === b.y
       )
         continue
+      const startLayer = a.route_type === "wire" ? a.layer : a.to_layer
+      const endLayer = b.route_type === "wire" ? b.layer : b.from_layer
+      const wire =
+        a.route_type === "wire" ? a : b.route_type === "wire" ? b : null
+      if (!wire || startLayer !== endLayer) continue
+      const startWire =
+        a.route_type === "wire"
+          ? a
+          : {
+              route_type: "wire" as const,
+              x: a.x,
+              y: a.y,
+              width: wire.width,
+              layer: startLayer,
+            }
+      const endWire =
+        b.route_type === "wire"
+          ? b
+          : {
+              route_type: "wire" as const,
+              x: b.x,
+              y: b.y,
+              width: wire.width,
+              layer: endLayer,
+            }
       // Index individual segments so distant parts of a long trace do not
       // admit unrelated copper to the exact segment intersection predicate.
       // The predicate uses the first point's width for each segment.
-      const radius = a.width / 2 + 1e-9
-      const entries = boundsByLayer.get(a.layer) ?? []
+      const radius = startWire.width / 2 + 1e-9
+      const entries = boundsByLayer.get(startLayer) ?? []
       entries.push({
         traceIndex,
-        segmentTrace: { ...trace, route: [a, b] },
-        minX: Math.min(a.x, b.x) - radius,
-        minY: Math.min(a.y, b.y) - radius,
-        maxX: Math.max(a.x, b.x) + radius,
-        maxY: Math.max(a.y, b.y) + radius,
+        segmentTrace: { ...trace, route: [startWire, endWire] },
+        minX: Math.min(startWire.x, endWire.x) - radius,
+        minY: Math.min(startWire.y, endWire.y) - radius,
+        maxX: Math.max(startWire.x, endWire.x) + radius,
+        maxY: Math.max(startWire.y, endWire.y) + radius,
       })
-      boundsByLayer.set(a.layer, entries)
+      boundsByLayer.set(startLayer, entries)
     }
   }
   const candidates = traces.map(() => new Set<number>())
