@@ -1,4 +1,5 @@
 import { getBoundsOfPcbElements } from "@tscircuit/circuit-json-util"
+import { convertCircuitJsonToFlattenJs } from "@tscircuit/circuit-json-to-flattenjs"
 import { doBoundsOverlap } from "@tscircuit/math-utils"
 import type { PcbHole, PcbPlatedHole, PcbSmtPad } from "circuit-json"
 import type { Collidable } from "lib/check-each-pcb-trace-non-overlapping/getCollidableBounds"
@@ -59,5 +60,25 @@ export function doPcbElementsOverlap(
 
   const bounds1 = getBoundsOfPcbElements([elem1])
   const bounds2 = getBoundsOfPcbElements([elem2])
-  return doBoundsOverlap(bounds1, bounds2)
+  if (!doBoundsOverlap(bounds1, bounds2)) return false
+
+  // Bounds are only a broad-phase test: rounded pads, holes and courtyards
+  // can have intersecting bounding boxes while their physical shapes clear.
+  const geometry1 = convertCircuitJsonToFlattenJs([elem1], {
+    includeDrillHoles: false,
+    strict: true,
+  }).elements
+  const geometry2 = convertCircuitJsonToFlattenJs([elem2], {
+    includeDrillHoles: false,
+    strict: true,
+  }).elements
+  return geometry1.some((first) =>
+    first.shapes.some((a) =>
+      geometry2.some((second) =>
+        second.shapes.some(
+          (b) => a.contains(b) || b.contains(a) || a.distanceTo(b)[0] <= 1e-9,
+        ),
+      ),
+    ),
+  )
 }
