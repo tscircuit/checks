@@ -10,7 +10,6 @@ import type {
   PcbBusRoutingConstraintWarning,
   SourceBus,
   SourceBusRouteLength,
-  SourceBusTraceSpacing,
   SourceTrace,
   PcbTrace,
 } from "circuit-json"
@@ -20,7 +19,7 @@ import {
   type RouteMeasurement,
   type RouteSegment,
 } from "./util/measure-route"
-import { capsuleIntervals, segmentSeparation } from "./util/check-route-spacing"
+import { findWorstSpacingViolations } from "./util/find-worst-spacing-violations"
 
 const EPS = 1e-8
 export const hasSourceBusRoutingConstraints = (bus: SourceBus) =>
@@ -107,8 +106,6 @@ export function checkPcbRoutingConstraints(
     )
   }
   index?.finish()
-  const separation = (spacing: SourceBusTraceSpacing, width: number) =>
-    typeof spacing === "number" ? spacing : spacing.width_multiplier * width
   const pairPartners = new Set(
     buses
       .filter((b) => b.differential_pair)
@@ -283,62 +280,23 @@ export function checkPcbRoutingConstraints(
         )
         continue
       }
-      const failed = new Set<string>()
-      for (const a of measured.segments) {
-        const margin = Math.max(
-          ...[bus.pcb_trace_spacing, bus.pcb_spacing_to_other_signals]
-            .filter((v) => v !== undefined)
-            .map((v) => separation(v!, Math.max(a.width, maxWidth))),
+      const worstViolations = findWorstSpacingViolations({
+        id,
+        segments: measured.segments,
+        bus,
+        members,
+        copper,
+        index,
+        maxWidth,
+        pairPartners,
+        sources,
+      })
+      for (const violation of worstViolations) {
+        reportError(
+          violation,
+          `${getReadableNameForElementId(circuit, id)} falls below declared centreline spacing`,
+          id,
         )
-        for (const k of index?.search(
-          Math.min(a.a.x, a.b.x) - margin,
-          Math.min(a.a.y, a.b.y) - margin,
-          Math.max(a.a.x, a.b.x) + margin,
-          Math.max(a.a.y, a.b.y) + margin,
-        ) ?? []) {
-          const { trace, segment: b } = copper[k]!,
-            otherId = trace.source_trace_id
-          if (
-            id === otherId ||
-            a.layer !== b.layer ||
-            (otherId && pairPartners.has([id, otherId].sort().join("|")))
-          )
-            continue
-          // Different source traces on the same net are the same electrical signal.
-          if (
-            otherId &&
-            sources
-              .get(id)
-              ?.connected_source_net_ids.some((net) =>
-                sources.get(otherId)?.connected_source_net_ids.includes(net),
-              )
-          )
-            continue
-          const internal = otherId !== undefined && members.includes(otherId)
-          const spacing = internal
-            ? bus.pcb_trace_spacing
-            : bus.pcb_spacing_to_other_signals
-          if (spacing === undefined) continue
-          const required = separation(spacing, Math.max(a.width, b.width))
-          if (capsuleIntervals(a, b, required - EPS).length) {
-            const rule = internal
-              ? "pcb_trace_spacing"
-              : "pcb_spacing_to_other_signals"
-            if (!failed.has(rule))
-              reportError(
-                {
-                  routing_rule: rule,
-                  other_pcb_trace_id: trace.pcb_trace_id,
-                  other_source_trace_id: otherId,
-                  actual_centerline_spacing: segmentSeparation(a, b),
-                  minimum_centerline_spacing: required,
-                },
-                `${getReadableNameForElementId(circuit, id)} falls below declared centreline spacing`,
-                id,
-              )
-            failed.add(rule)
-          }
-        }
       }
     }
     for (const [target, min, max] of [
