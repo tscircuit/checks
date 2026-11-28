@@ -56,7 +56,13 @@ test("a net-owned through-pad transition contacts an existing barrel without pla
       route: [
         { route_type: "wire", x: -1, y: 0, layer: "top", width: 0.1 },
         { route_type: "wire", x: 0, y: 0, layer: "top", width: 0.1 },
-        { route_type: "via", x: 0, y: 0, from_layer: "top", to_layer: "inner1" },
+        {
+          route_type: "via",
+          x: 0,
+          y: 0,
+          from_layer: "top",
+          to_layer: "inner1",
+        },
         { route_type: "wire", x: 0, y: 0, layer: "inner1", width: 0.1 },
       ],
     },
@@ -100,10 +106,11 @@ test("a net-owned through-pad transition contacts an existing barrel without pla
   ).toMatchSvgSnapshot(import.meta.path)
   expect(errors).toEqual([])
 
-  const buried = circuit.map((element): AnyCircuitElement =>
-    element.type === "pcb_via"
-      ? { ...element, layers: ["top", "inner1"] }
-      : element,
+  const buried = circuit.map(
+    (element): AnyCircuitElement =>
+      element.type === "pcb_via"
+        ? { ...element, layers: ["top", "inner1"] }
+        : element,
   )
   expect(
     checkTracesAreContiguous(buried).some(
@@ -118,10 +125,11 @@ test("a net-owned through-pad transition contacts an existing barrel without pla
 
   const noBarrel = circuit
     .filter((element) => element.type !== "pcb_via")
-    .map((element): AnyCircuitElement =>
-      element.type === "pcb_trace" && element.pcb_trace_id === "escape"
-        ? { ...element, route: element.route.slice(0, 2) }
-        : element,
+    .map(
+      (element): AnyCircuitElement =>
+        element.type === "pcb_trace" && element.pcb_trace_id === "escape"
+          ? { ...element, route: element.route.slice(0, 2) }
+          : element,
     )
   expect(
     checkDanglingTraces(noBarrel).some(
@@ -130,7 +138,10 @@ test("a net-owned through-pad transition contacts an existing barrel without pla
   ).toBe(true)
 
   const gap = circuit.map((element): AnyCircuitElement => {
-    if (element.type !== "pcb_trace" || element.pcb_trace_id !== "barrel_contact") {
+    if (
+      element.type !== "pcb_trace" ||
+      element.pcb_trace_id !== "barrel_contact"
+    ) {
       return element
     }
     const route: PcbTrace["route"] = element.route.map((point) =>
