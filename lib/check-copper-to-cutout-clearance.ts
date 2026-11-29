@@ -105,10 +105,14 @@ export function checkCopperToCutoutClearance(
   }))
 
   for (const cutout of cutouts) {
-    const reportedCopperIds = new Set<FlattenElement["elementId"]>()
+    const worstErrorByCopperId: Record<
+      FlattenElement["elementId"],
+      PcbCopperCutoutClearanceError
+    > = {}
     const clearanceBounds = cutout.bounds.clone().extend(requiredClearance)
     for (const copperGeometry of copper) {
-      if (reportedCopperIds.has(copperGeometry.elementId)) continue
+      const existingError = worstErrorByCopperId[copperGeometry.elementId]
+      if (existingError && existingError.actual_clearance === 0) continue
       if (!copperGeometry.bounds.intersect(clearanceBounds)) continue
       let clearance = Infinity
       let intersects = false
@@ -130,9 +134,9 @@ export function checkCopperToCutoutClearance(
         }
       }
       if (!intersects && clearance + 1e-9 >= requiredClearance) continue
+      if (existingError && clearance >= existingError.actual_clearance) continue
 
-      reportedCopperIds.add(copperGeometry.elementId)
-      const error: PcbCopperCutoutClearanceError = {
+      worstErrorByCopperId[copperGeometry.elementId] = {
         type: "pcb_placement_error",
         error_type: "pcb_placement_error",
         pcb_placement_error_id: `copper_to_cutout_${copperGeometry.elementId}_${cutout.elementId}`,
@@ -146,8 +150,8 @@ export function checkCopperToCutoutClearance(
           ? { subcircuit_id: copperGeometry.sourceElement.subcircuit_id }
           : {}),
       }
-      errors.push(error)
     }
+    errors.push(...Object.values(worstErrorByCopperId))
   }
 
   return errors
