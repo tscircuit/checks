@@ -40,8 +40,5 @@ test("DDR clock pair routed by tscircuit/core: CK_N_TRUNK bends into its own via
       }),
     ).toMatchSvgSnapshot(import.meta.path, name)
   }
-  // Reproduces the false positive on main: the bend is the via's own entry.
-  expect(errors.map((error) => error.message)).toEqual([
-    'PCB trace "CK_N_TRUNK" shorts to itself, bypassing part of its length-matched route',
-  ])
+  expect(errors).toEqual([])
 })

@@ -163,8 +163,10 @@ export function checkPcbTraceSelfShorts(
             routeDistances[i]! - segment.endDistance,
             0,
           )
-          // Includes subdivided entry/exit segments inside the via land.
-          if (alongRouteGap <= reach + 1e-9) continue
+          // Includes subdivided entry/exit segments inside the via land. As for
+          // bends between segments, a right-angle entry can have sqrt(2) times
+          // the straight-line distance and is still the via's own connection.
+          if (alongRouteGap <= Math.SQRT2 * reach + 1e-9) continue
           const viaSegment = {
             ...segment,
             x1: point.x,
