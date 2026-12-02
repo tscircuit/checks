@@ -1,8 +1,4 @@
-import {
-  cju,
-  getBoundsOfPcbElements,
-  getPrimaryId,
-} from "@tscircuit/circuit-json-util"
+import { cju, getPrimaryId } from "@tscircuit/circuit-json-util"
 import { doBoundsOverlap } from "@tscircuit/math-utils"
 import type {
   AnyCircuitElement,
@@ -20,7 +16,7 @@ import {
 import type { PcbComponentOverlapError } from "../consolidate-pcb-overlap-errors"
 import {
   type OverlappableElement,
-  doPcbElementsOverlap,
+  createPcbElementOverlapChecker,
 } from "./doPcbElementsOverlap"
 
 interface ComponentWithElements {
@@ -126,9 +122,10 @@ export function checkPcbComponentOverlap(
     if (!componentMap.has(componentId)) {
       componentMap.set(componentId, {
         component_id: componentId,
-        elements: [hole],
+        elements: [],
       })
     }
+    componentMap.get(componentId)!.elements.push(hole)
   }
 
   for (const courtyard of courtyards) {
@@ -142,10 +139,11 @@ export function checkPcbComponentOverlap(
     componentMap.get(componentId)!.elements.push(courtyard)
   }
 
-  // Compute bounds for each component
-  for (const [componentId, componentData] of componentMap) {
+  // Component and element bounds come from the same converted physical shapes.
+  const overlapChecker = createPcbElementOverlapChecker(circuitJson)
+  for (const componentData of componentMap.values()) {
     if (componentData.elements.length > 0) {
-      componentData.bounds = getBoundsOfPcbElements(componentData.elements)
+      componentData.bounds = overlapChecker.getBounds(componentData.elements)
     }
   }
 
@@ -228,7 +226,7 @@ export function checkPcbComponentOverlap(
           }
 
           // Check if element bounds overlap
-          if (doPcbElementsOverlap(elem1, elem2)) {
+          if (overlapChecker.doElementsOverlap(elem1, elem2)) {
             const elem1Description = formatOverlapElementDescription(
               circuitJson,
               elem1,
