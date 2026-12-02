@@ -39,6 +39,17 @@ export const hasSourceBusRoutingConstraints = (bus: SourceBus) =>
   ].some((v) => v !== undefined)
 
 type Finding = PcbBusRoutingConstraintError | PcbBusRoutingConstraintWarning
+type SpacingRule = "pcb_trace_spacing" | "pcb_spacing_to_other_signals"
+type ClosestSpacing = {
+  actualSpacing: number
+  requiredSpacing: number
+  otherPcbTraceId: string
+  otherSourceTraceId?: string
+}
+const SPACING_RULES: SpacingRule[] = [
+  "pcb_trace_spacing",
+  "pcb_spacing_to_other_signals",
+]
 /** Explicit constraints only. Board-world XY mm, +X right/+Y up.
  * Measures complete planar routes, never cached lengths or guessed via depths.
  * Missing physical inputs yield warnings rather than an electrical pass. */
@@ -283,7 +294,8 @@ export function checkPcbRoutingConstraints(
         )
         continue
       }
-      const failed = new Set<string>()
+      // Report the closest violation per rule, not the first one the index returns.
+      const closest = new Map<SpacingRule, ClosestSpacing>()
       for (const a of measured.segments) {
         const margin = Math.max(
           ...[bus.pcb_trace_spacing, bus.pcb_spacing_to_other_signals]
@@ -324,21 +336,37 @@ export function checkPcbRoutingConstraints(
             const rule = internal
               ? "pcb_trace_spacing"
               : "pcb_spacing_to_other_signals"
-            if (!failed.has(rule))
-              reportError(
-                {
-                  routing_rule: rule,
-                  other_pcb_trace_id: trace.pcb_trace_id,
-                  other_source_trace_id: otherId,
-                  actual_centerline_spacing: segmentSeparation(a, b),
-                  minimum_centerline_spacing: required,
-                },
-                `${getReadableNameForElementId(circuit, id)} falls below declared centreline spacing`,
-                id,
-              )
-            failed.add(rule)
+            const actualSpacing = segmentSeparation(a, b)
+            const current = closest.get(rule)
+            if (
+              !current ||
+              actualSpacing < current.actualSpacing ||
+              (actualSpacing === current.actualSpacing &&
+                trace.pcb_trace_id < current.otherPcbTraceId)
+            )
+              closest.set(rule, {
+                actualSpacing,
+                requiredSpacing: required,
+                otherPcbTraceId: trace.pcb_trace_id,
+                otherSourceTraceId: otherId,
+              })
           }
         }
+      }
+      for (const rule of SPACING_RULES) {
+        const violation = closest.get(rule)
+        if (!violation) continue
+        reportError(
+          {
+            routing_rule: rule,
+            other_pcb_trace_id: violation.otherPcbTraceId,
+            other_source_trace_id: violation.otherSourceTraceId,
+            actual_centerline_spacing: violation.actualSpacing,
+            minimum_centerline_spacing: violation.requiredSpacing,
+          },
+          `${getReadableNameForElementId(circuit, id)} falls below declared centreline spacing`,
+          id,
+        )
       }
     }
     for (const [target, min, max] of [

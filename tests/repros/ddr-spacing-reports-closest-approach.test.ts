@@ -16,8 +16,6 @@ test("DDR spacing errors report how far the tuning bulge is from DQ0 at its clos
         : undefined,
     )
     expect(spacings.length).toBeGreaterThan(0)
-    // Reproduces the bug on main: each error reports the first violating
-    // segment the spatial index returns, which is farther than 0.2 mm.
-    for (const spacing of spacings) expect(spacing!).toBeGreaterThan(0.21)
+    for (const spacing of spacings) expect(spacing!).toBeCloseTo(0.2, 9)
   }
 })
