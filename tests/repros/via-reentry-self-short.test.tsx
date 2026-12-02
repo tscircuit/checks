@@ -90,9 +90,14 @@ test("a matched trace leaves its via's copper reach and touches it again", async
   expect(0.19 + 0.08).toBeLessThan(Math.SQRT2 * reach)
 
   const errors = checkPcbTraceSelfShorts(circuit)
-  // Current false negative: copper contact resumes after an interval outside
-  // the via reach. The stacked fix will change this to one self-short.
-  expect(errors).toEqual([])
+  expect(errors).toHaveLength(1)
+  expect(errors[0]).toMatchObject({
+    pcb_trace_id: trace.pcb_trace_id,
+    source_trace_id: trace.source_trace_id,
+    center: { x: -0.095, y: 0 },
+    message:
+      'PCB trace "DATA_P" shorts to itself, bypassing part of its length-matched route',
+  })
   for (const diagnostics of [
     checkEachPcbTraceNonOverlapping(structuredClone(circuit)),
     await runAllRoutingChecks(structuredClone(circuit)),
