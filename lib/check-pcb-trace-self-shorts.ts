@@ -3,6 +3,7 @@ import { segmentToSegmentMinDistance } from "@tscircuit/math-utils"
 import {
   all_layers,
   type AnyCircuitElement,
+  type PcbTrace,
   type PcbTraceError,
 } from "circuit-json"
 import { getClosestPointBetweenSegments } from "./check-each-pcb-trace-non-overlapping/getClosestPointBetweenSegments"
@@ -13,6 +14,47 @@ type Segment = PcbTraceSegment & {
   startDistance: number
   endDistance: number
   run: number
+  routeIndex: number
+}
+
+/** Segments belonging to the uninterrupted contact on either side of a via. */
+function getLocalViaSegmentIndices({
+  trace,
+  viaIndex,
+  diameter,
+}: {
+  trace: PcbTrace
+  viaIndex: number
+  diameter: number
+}): Set<number> {
+  const via = trace.route[viaIndex]!
+  const localSegments = new Set<number>()
+  if (via.route_type !== "via") return localSegments
+  for (const direction of [-1, 1]) {
+    for (
+      let routeIndex = direction < 0 ? viaIndex - 2 : viaIndex + 1;
+      routeIndex >= 0 && routeIndex < trace.route.length - 1;
+      routeIndex += direction
+    ) {
+      const a = trace.route[routeIndex]!
+      const b = trace.route[routeIndex + 1]!
+      if (
+        a.route_type !== "wire" ||
+        b.route_type !== "wire" ||
+        a.layer !== b.layer
+      )
+        break
+      const reach = (diameter + a.width) / 2
+      const near = direction < 0 ? b : a
+      const far = direction < 0 ? a : b
+      if (Math.hypot(near.x - via.x, near.y - via.y) > reach + 1e-9) break
+      localSegments.add(routeIndex)
+      // A disk is convex: this boundary segment has one continuous contact
+      // interval. Exempt that interval, then stop at its outside endpoint.
+      if (Math.hypot(far.x - via.x, far.y - via.y) > reach + 1e-9) break
+    }
+  }
+  return localSegments
 }
 
 /** Detect copper contact that bypasses part of a length-matched route. */
@@ -37,11 +79,9 @@ export function checkPcbTraceSelfShorts(
       continue
 
     const segments: Segment[] = []
-    const routeDistances: number[] = []
     let distance = 0
     let run = 0
     for (let i = 0; i < trace.route.length - 1; i++) {
-      routeDistances[i] = distance
       const a = trace.route[i]!
       const b = trace.route[i + 1]!
       if (
@@ -65,13 +105,13 @@ export function checkPcbTraceSelfShorts(
         x2: b.x,
         y2: b.y,
         run,
+        routeIndex: i,
         startDistance: distance,
         endDistance: distance + length,
       })
       distance += length
     }
 
-    routeDistances[trace.route.length - 1] = distance
     let shortCenter: { x: number; y: number } | undefined
 
     pairs: for (let i = 0; i < segments.length; i++) {
@@ -118,8 +158,8 @@ export function checkPcbTraceSelfShorts(
       }
     }
     // Via copper can contact a distant section even when wire centerlines do
-    // not cross. Use route position to distinguish the intentional entry/exit
-    // from contact that bypasses a detour.
+    // not cross. Only the uninterrupted contact into/out of the via is its
+    // intentional entry/exit; contact after a copper gap bypasses the route.
     if (!shortCenter) {
       const board = circuitJson.find((e) => e.type === "pcb_board")
       const stack = [
@@ -155,18 +195,15 @@ export function checkPcbTraceSelfShorts(
           (from >= 0 && to >= 0
             ? stack.slice(Math.min(from, to), Math.max(from, to) + 1)
             : [])
+        const localSegments = getLocalViaSegmentIndices({
+          trace,
+          viaIndex: i,
+          diameter,
+        })
         for (const segment of segments) {
           if (!layers.includes(segment.layer)) continue
           const reach = (diameter + segment.thickness) / 2
-          const alongRouteGap = Math.max(
-            segment.startDistance - routeDistances[i]!,
-            routeDistances[i]! - segment.endDistance,
-            0,
-          )
-          // Includes subdivided entry/exit segments inside the via land. As for
-          // bends between segments, a right-angle entry can have sqrt(2) times
-          // the straight-line distance and is still the via's own connection.
-          if (alongRouteGap <= Math.SQRT2 * reach + 1e-9) continue
+          if (localSegments.has(segment.routeIndex)) continue
           const viaSegment = {
             ...segment,
             x1: point.x,
