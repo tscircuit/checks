@@ -13,8 +13,5 @@ test("CK_N_TRUNK enters its own via through a 90 degree bend", () => {
       viewport: { minX: 12.4, minY: 1.6, maxX: 13.5, maxY: 2.7 },
     }),
   ).toMatchSvgSnapshot(import.meta.path)
-  // Reproduces the false positive on main: the bend is the via's own entry.
-  expect(errors.map((error) => error.message)).toEqual([
-    'PCB trace "CK_N_TRUNK" shorts to itself, bypassing part of its length-matched route',
-  ])
+  expect(errors).toEqual([])
 })
