@@ -135,13 +135,26 @@ export function isPointInPad(
       return isPointInPolygon(point, getPolygonPointsForPad(pad))
     }
 
-    if (pad.shape === "oval" || pad.shape === "pill") {
+    if (pad.shape === "pill") {
+      const pill = getPillCenterLineForPad(pad)
       return (
-        Math.abs(point.x - pad.x) <=
-          pad.outer_width / 2 + POINT_IN_PAD_TOLERANCE_MM &&
-        Math.abs(point.y - pad.y) <=
-          pad.outer_height / 2 + POINT_IN_PAD_TOLERANCE_MM
+        pointToSegmentDistance(point, pill.start, pill.end) <=
+        pill.radius + POINT_IN_PAD_TOLERANCE_MM
       )
+    }
+
+    if (pad.shape === "oval") {
+      if (pad.outer_width <= 0 || pad.outer_height <= 0) return false
+      const dx = point.x - pad.x
+      const dy = point.y - pad.y
+      const angleRad = (-(pad.ccw_rotation ?? 0) * Math.PI) / 180
+      const cos = Math.cos(angleRad)
+      const sin = Math.sin(angleRad)
+      const localX = dx * cos - dy * sin
+      const localY = dx * sin + dy * cos
+      const rx = pad.outer_width / 2 + POINT_IN_PAD_TOLERANCE_MM
+      const ry = pad.outer_height / 2 + POINT_IN_PAD_TOLERANCE_MM
+      return (localX / rx) ** 2 + (localY / ry) ** 2 <= 1
     }
   }
 
