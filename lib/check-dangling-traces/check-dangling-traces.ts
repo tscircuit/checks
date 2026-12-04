@@ -42,7 +42,7 @@ function isEndpointDangling(
   const terminalSegment = getTerminalWireSegment(trace, endpoint)
   if (!terminalSegment) {
     // Port-connected via-only fragments have no lateral wire end to inspect.
-    return !hasExpectedPorts
+    return !hasExpectedPorts && !endpointTouchesNetCopper({ trace, point }, ctx)
   }
   return !endpointTouchesNetCopper({ trace, point, terminalSegment }, ctx)
 }

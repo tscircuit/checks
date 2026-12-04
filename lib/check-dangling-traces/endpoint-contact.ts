@@ -288,11 +288,17 @@ export function endpointTouchesNetCopper(
   }: {
     trace: PcbTrace
     point: PcbTraceWireRoutePoint
-    terminalSegment: TerminalWireSegment
+    terminalSegment?: TerminalWireSegment
   },
   ctx: EndpointContactContext,
 ): boolean {
   const connMap = getCachedConnMap(ctx)
+  if (!terminalSegment) {
+    return endpointTouchesVia(
+      { trace, point, width: 0 },
+      { connMap, viaContactIndex: getCachedViaContactIndex(ctx) },
+    )
+  }
   const netId = connMap.getNetConnectedToId(trace.pcb_trace_id)
 
   const touchesPour = getCachedPourContactTester(ctx)
