@@ -329,15 +329,22 @@ export function checkEachPcbTraceNonOverlapping(
         continue
       }
 
-      // Handle generic case of hitting the bounds of any collidable obstacle
-      // using the bounds of the collidable obstacle
-      const gap =
-        segmentToBoundsMinDistance(
-          { x: segmentA.x1, y: segmentA.y1 },
-          { x: segmentA.x2, y: segmentA.y2 },
-          getCollidableBounds(obj),
-        ) -
-        segmentA.thickness / 2
+      const { gap, center } =
+        obj.type === "pcb_keepout"
+          ? getTraceObstacleClearance(segmentA, obj)
+          : {
+              gap:
+                segmentToBoundsMinDistance(
+                  { x: segmentA.x1, y: segmentA.y1 },
+                  { x: segmentA.x2, y: segmentA.y2 },
+                  getCollidableBounds(obj),
+                ) -
+                segmentA.thickness / 2,
+              center: getClosestPointBetweenSegmentAndBounds(
+                segmentA,
+                getCollidableBounds(obj),
+              ),
+            }
       if (gap + EPSILON < requiredMargin) {
         const pcb_trace_error_id = `overlap_${segmentA.pcb_trace_id}_${primaryObjId}`
         if (errorIds.has(pcb_trace_error_id)) continue
@@ -350,10 +357,7 @@ export function checkEachPcbTraceNonOverlapping(
             pcb_keepout_id: obj.pcb_keepout_id,
             pcb_trace_ids: [segmentA.pcb_trace_id],
             message: `PCB trace ${getReadableName(segmentA.pcb_trace_id)} violates advisory PCB keepout "${getReadableNameForElement(circuitJson, obj.pcb_keepout_id)}"`,
-            center: getClosestPointBetweenSegmentAndBounds(
-              segmentA,
-              getCollidableBounds(obj),
-            ),
+            center,
             subcircuit_id:
               segmentA._pcbTrace.subcircuit_id ?? obj.subcircuit_id,
           })
@@ -373,10 +377,7 @@ export function checkEachPcbTraceNonOverlapping(
           pcb_component_ids: [
             "pcb_component_id" in obj ? obj.pcb_component_id : undefined,
           ].filter(Boolean) as string[],
-          center: getClosestPointBetweenSegmentAndBounds(
-            segmentA,
-            getCollidableBounds(obj),
-          ),
+          center,
           pcb_port_ids: [
             ...getPcbPortIdsConnectedToTraces([segmentA._pcbTrace]),
             "pcb_port_id" in obj ? obj.pcb_port_id : undefined,
