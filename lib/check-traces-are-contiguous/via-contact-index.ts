@@ -189,11 +189,7 @@ export function endpointTouchesVia({
       return false
     // A lone via does not establish an onward connection. Its barrel must
     // reach a same-net pad or another nondegenerate trace on a physical layer.
-    if (
-      !via.touchesPad &&
-      !touchesOtherTrace
-    )
-      return false
+    if (!via.touchesPad && !touchesOtherTrace) return false
     // When a route-only via has no diameter, certify exact center contact only.
     const contactDistance =
       via.radius === undefined ? 0 : via.radius + width / 2
