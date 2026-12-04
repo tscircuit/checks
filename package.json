@@ -42,10 +42,10 @@
   "peerDependencies": {
     "@flatten-js/core": "*",
     "@tscircuit/math-utils": "*",
-    "circuit-json": "*",
+    "circuit-json": ">=0.0.566",
     "circuit-json-to-connectivity-map": "*",
     "typescript": "^5.5.3",
-    "@tscircuit/circuit-json-util": "*"
+    "@tscircuit/circuit-json-util": ">=0.0.137"
   },
   "dependencies": {
     "flatbush": "^4.6.2"
