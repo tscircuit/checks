@@ -59,17 +59,17 @@ export const getPillCenterLineForPad = (pad: PillPad | PillHole) => {
     width = pad.hole_width
     height = pad.hole_height
     radius = Math.min(width, height) / 2
-    if (pad.hole_shape === "rotated_pill") ccwRotation = pad.ccw_rotation
+    if (pad.hole_shape === "rotated_pill") ccwRotation = pad.ccw_rotation ?? 0
   } else if (pad.type === "pcb_plated_hole") {
     width = pad.outer_width
     height = pad.outer_height
     radius = Math.min(width, height) / 2
-    ccwRotation = pad.ccw_rotation
+    ccwRotation = pad.ccw_rotation ?? 0
   } else {
     width = pad.width
     height = pad.height
     radius = pad.radius
-    if (pad.shape === "rotated_pill") ccwRotation = pad.ccw_rotation
+    if (pad.shape === "rotated_pill") ccwRotation = pad.ccw_rotation ?? 0
   }
   const halfLineLength = Math.max(Math.max(width, height) / 2 - radius, 0)
   const axis =
