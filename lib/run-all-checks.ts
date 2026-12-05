@@ -27,7 +27,6 @@ import { checkHoleTraceClearance } from "./check-hole-trace-clearance"
 import { checkPadTraceClearance } from "./check-pad-trace-clearance"
 import { checkPcbComponentOverCutout } from "./check-pcb-component-over-cutout"
 import { checkPcbComponentsMissingCourtyard } from "./check-pcb-components-missing-courtyard"
-import { checkPcbComponentCourtyardSize } from "./check-pcb-component-courtyard-size"
 import { checkPcbComponentsOutOfBoard } from "./check-pcb-components-out-of-board/checkPcbComponentsOutOfBoard"
 import { checkPcbComponentOverlap } from "./check-pcb-components-overlap/checkPcbComponentOverlap"
 import { checkPcbCourtyardOverKeepout } from "./check-pcb-courtyard-over-keepout"
@@ -77,7 +76,6 @@ export async function runAllPlacementChecks(
     ...checkPcbCourtyardOverKeepout(circuitJson),
     ...checkPcbComponentOverlap(circuitJson),
     ...checkPcbComponentsMissingCourtyard(circuitJson),
-    ...checkPcbComponentCourtyardSize(circuitJson),
     ...checkPadPadClearance(circuitJson),
     ...checkCourtyardOverlap(circuitJson),
     ...checkConnectorAccessibleOrientation(circuitJson),
