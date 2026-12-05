@@ -11,6 +11,9 @@ import type {
 } from "circuit-json"
 import { getReadableNameForComponent } from "./util/get-readable-names"
 
+// Absorb floating-point noise at coincident edges, not assembly clearance.
+const OUTSIDE_BODY_AREA_TOLERANCE_MM2 = 1e-6
+
 /**
  * Check declared physical body envelopes against the union of their owner's
  * same-side courtyards. All geometry is already placed in right-handed
@@ -77,8 +80,7 @@ export function checkPcbComponentCourtyardSize(
       }
     }
     const outsideArea = outsideBody.area()
-    // Area tolerance only absorbs floating-point noise at coincident edges.
-    if (outsideArea <= 1e-6) continue
+    if (outsideArea <= OUTSIDE_BODY_AREA_TOLERANCE_MM2) continue
 
     warnings.push({
       type: "pcb_component_courtyard_size_warning",

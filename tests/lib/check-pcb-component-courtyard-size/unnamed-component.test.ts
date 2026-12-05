@@ -9,7 +9,9 @@ test("retains a readable fallback when the component has no name", () => {
     courtyard,
   ])
   expect(warnings).toHaveLength(1)
+  expect(warnings[0].message).toMatchInlineSnapshot(
+    `"unnamed component's physical body extends outside its bottom courtyard (5.76 mm² uncovered). Enlarge the courtyard to contain the full body envelope."`,
+  )
   expect(warnings[0].message).not.toContain("pcb_component_1")
   expect(warnings[0].message).not.toContain("source_component_1")
-  expect(warnings[0].message).toMatch(/unnamed/i)
 })
