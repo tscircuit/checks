@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 import { gunzipSync } from "node:zlib"
 import type { AnyCircuitElement } from "circuit-json"
 import { convertCircuitJsonToPcbSvg } from "circuit-to-svg"
+import { applyToPoints, compose, scale, translate } from "transformation-matrix"
 import { checkPcbComponentCourtyardSize } from "../../lib/check-pcb-component-courtyard-size"
 import { runAllPlacementChecks } from "../../lib/run-all-checks"
 
@@ -184,10 +185,12 @@ test("six real NEMA8 chips detect undersized imported courtyards and accept cont
   // Otherwise an ignored package/placement could make the passing cases vacuous.
   for (const { name, body, chip, courtyard } of placements) {
     const containingOutline = courtyard.outline
-    courtyard.outline = body.map(({ x, y }) => ({
-      x: chip.center.x + (x - chip.center.x) * 0.9,
-      y: chip.center.y + (y - chip.center.y) * 0.9,
-    }))
+    const boardToInsetCourtyardTransform = compose(
+      translate(chip.center.x, chip.center.y),
+      scale(0.9),
+      translate(-chip.center.x, -chip.center.y),
+    )
+    courtyard.outline = applyToPoints(boardToInsetCourtyardTransform, body)
     const undersizedWarnings = checkPcbComponentCourtyardSize(circuit)
     expect(undersizedWarnings).toHaveLength(1)
     expect(undersizedWarnings[0].message).toContain(name)
