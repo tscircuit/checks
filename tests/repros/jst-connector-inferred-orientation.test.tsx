@@ -58,7 +58,7 @@ const JstSh3Footprint = (props: { insertionDirection?: "from_bottom" }) => (
  *
  * J3 is the control: it declares its direction, so its warning is real.
  *
- * The connectors are stacked so each warning message gets its own line.
+ * The connectors are stacked so each warning label gets its own line.
  */
 test("JST headers without insertionDirection are not warned about on an inferred direction", async () => {
   const circuit = new Circuit()
@@ -128,8 +128,15 @@ test("JST headers without insertionDirection are not warned about on an inferred
     ]
   `)
 
+  // Draw each warning with the short label the PCB viewer shows for it. The
+  // full messages asserted above are longer than the image is wide.
+  const warningsForDrawing = warnings.map((warning) => ({
+    ...warning,
+    message: `Connector faces ${warning.facing_direction}; expected ${warning.recommended_facing_direction}`,
+  }))
+
   expect(
-    convertCircuitJsonToPcbSvg([...circuitJson, ...warnings], {
+    convertCircuitJsonToPcbSvg([...circuitJson, ...warningsForDrawing], {
       shouldDrawErrors: true,
       shouldDrawWarnings: true,
     }),
