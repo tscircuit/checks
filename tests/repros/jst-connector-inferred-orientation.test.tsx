@@ -91,9 +91,8 @@ const Bm03bSrssTbFootprint = (props: {
  * JST headers are made in a top-entry and a side-entry version. J1 and J2 are
  * top-entry headers that do not declare an insertionDirection: J1 uses the
  * stock footprint, J2 is the BM03B-SRSS-TB connector exactly as the standard
- * JST package defines it, which is how it sits on the board where this was
- * found. Each is warned about with a side-entry direction inferred from its
- * pads, although its cable plugs in from above the board.
+ * JST package defines it. Each is warned about with a side-entry direction
+ * inferred from its pads, although its cable plugs in from above the PCB.
  *
  * J3 is the control: the same land pattern declaring a side direction, so its
  * warning is real.
@@ -140,7 +139,7 @@ test("repro: JST connectors without insertionDirection are warned about with an 
       <pcbnotetext
         pcbX={0}
         pcbY={8.4}
-        text="J2 BM03B-SRSS-TB, as on the board"
+        text="J2 BM03B-SRSS-TB (standard JST package)"
         fontSize={0.8}
         anchorAlignment="center"
       />
