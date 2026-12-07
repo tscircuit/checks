@@ -88,39 +88,25 @@ export function checkConnectorAccessibleOrientation(
     (el): el is PcbComponent => el.type === "pcb_component",
   )
 
-  const pinHeaderSourceIds = new Set(
+  // A pin header is normally accessed perpendicular to the PCB, and a JST header
+  // is made in a top-entry and a side-entry version on the same kind of pads.
+  // For both, only an explicit insertion direction can establish that the part
+  // is accessed from the side.
+  const headerSourceIds = new Set(
     circuitJson
+      .filter((el) => el.type === "source_component")
       .filter(
         (el) =>
-          el.type === "source_component" && el.ftype === "simple_pin_header",
+          el.ftype === "simple_pin_header" ||
+          (el.ftype === "simple_connector" && el.standard?.startsWith("jst_")),
       )
       .map((el) => el.source_component_id),
   )
 
-  // JST headers are made top-entry and side-entry, and their pads do not say
-  // which. Only an explicit insertion direction can establish that one is a
-  // side-entry part.
-  const jstConnectorSourceIds = new Set(
-    circuitJson
-      .filter(
-        (el) =>
-          el.type === "source_component" && el.ftype === "simple_connector",
-      )
-      .filter((connector) => connector.standard?.startsWith("jst_"))
-      .map((connector) => connector.source_component_id),
-  )
-
   for (const component of components) {
-    // A pin header is normally accessed perpendicular to the PCB. Only an
-    // explicit insertion direction can establish that it is a right-angle part.
     if (
       !component.insertion_direction &&
-      pinHeaderSourceIds.has(component.source_component_id)
-    )
-      continue
-    if (
-      !component.insertion_direction &&
-      jstConnectorSourceIds.has(component.source_component_id)
+      headerSourceIds.has(component.source_component_id)
     )
       continue
     const facingDirection = getFacingDirection(component)

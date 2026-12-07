@@ -314,3 +314,67 @@ test("pin headers ignore inferred side entry but retain explicit right-angle war
   ])
   expect(warnings).toHaveLength(1)
 })
+
+test("JST headers ignore inferred side entry but retain explicit side-entry warnings", () => {
+  const board: AnyCircuitElement = {
+    type: "pcb_board",
+    pcb_board_id: "board",
+    center: { x: 0, y: 0 },
+    width: 30,
+    height: 20,
+    thickness: 1.6,
+    num_layers: 2,
+    material: "fr4",
+  }
+  const jstHeader: AnyCircuitElement = {
+    type: "source_component",
+    source_component_id: "jst_header",
+    name: "J1",
+    ftype: "simple_connector",
+    standard: "jst_sh",
+  }
+  const pcbJstHeader: Extract<AnyCircuitElement, { type: "pcb_component" }> = {
+    type: "pcb_component",
+    pcb_component_id: "pcb_jst_header",
+    source_component_id: "jst_header",
+    center: { x: -14, y: 0 },
+    cable_insertion_center: { x: -12, y: 0 },
+    width: 4,
+    height: 4,
+    layer: "top",
+    rotation: 0,
+    obstructs_within_bounds: true,
+  }
+  expect(
+    checkConnectorAccessibleOrientation([board, jstHeader, pcbJstHeader]),
+  ).toHaveLength(0)
+  for (const insertion_direction of [
+    "from_above",
+    "from_below",
+    "from_left",
+  ] as const) {
+    expect(
+      checkConnectorAccessibleOrientation([
+        board,
+        jstHeader,
+        { ...pcbJstHeader, insertion_direction },
+      ]),
+    ).toHaveLength(0)
+  }
+  expect(
+    checkConnectorAccessibleOrientation([
+      board,
+      jstHeader,
+      { ...pcbJstHeader, insertion_direction: "from_right" },
+    ]),
+  ).toHaveLength(1)
+
+  // The same guess on a connector of another kind is still reported.
+  const usbConnector: AnyCircuitElement = {
+    ...jstHeader,
+    standard: "usb_c",
+  }
+  expect(
+    checkConnectorAccessibleOrientation([board, usbConnector, pcbJstHeader]),
+  ).toHaveLength(1)
+})

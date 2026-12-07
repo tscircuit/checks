@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import type { AnyCircuitElement, PcbComponent } from "circuit-json"
+import type { AnyCircuitElement } from "circuit-json"
 import { convertCircuitJsonToPcbSvg } from "circuit-to-svg"
 import { checkConnectorAccessibleOrientation } from "lib/check-connector-accessible-orientation"
 import { Circuit } from "tscircuit"
@@ -57,18 +57,20 @@ const JstSh3Footprint = (props: { insertionDirection?: "from_bottom" }) => (
  * the cable enters, so the check does not warn about them on a guess.
  *
  * J3 is the control: it declares its direction, so its warning is real.
+ *
+ * The connectors are stacked so each warning message gets its own line.
  */
-test("JST connectors without insertionDirection are not warned about on an inferred direction", async () => {
+test("JST headers without insertionDirection are not warned about on an inferred direction", async () => {
   const circuit = new Circuit()
   circuit.add(
-    <board width="30mm" height="16mm" routingDisabled>
+    <board width="20mm" height="36mm" routingDisabled>
       <connector
         name="J1"
         standard="jst_sh"
         pinCount={3}
         footprint="jst3_sh"
-        pcbX={-9}
-        pcbY={-4}
+        pcbX={0}
+        pcbY={-13}
       />
       <connector
         name="J2"
@@ -76,36 +78,35 @@ test("JST connectors without insertionDirection are not warned about on an infer
         pinCount={3}
         footprint={<JstSh3Footprint />}
         pcbX={0}
-        pcbY={-4}
-        pcbRotation={180}
+        pcbY={13}
       />
       <connector
         name="J3"
         standard="jst_sh"
         pinCount={3}
         footprint={<JstSh3Footprint insertionDirection="from_bottom" />}
-        pcbX={9}
-        pcbY={4}
+        pcbX={0}
+        pcbY={0}
       />
       <pcbnotetext
-        pcbX={-9}
-        pcbY={-7.2}
+        pcbX={0}
+        pcbY={-16.6}
         text="J1 stock footprint"
-        fontSize={0.7}
+        fontSize={0.8}
         anchorAlignment="center"
       />
       <pcbnotetext
         pcbX={0}
-        pcbY={-7.2}
+        pcbY={9.4}
         text="J2 own land pattern"
-        fontSize={0.7}
+        fontSize={0.8}
         anchorAlignment="center"
       />
       <pcbnotetext
-        pcbX={9}
-        pcbY={7.2}
+        pcbX={0}
+        pcbY={-3.6}
         text="J3 declares from_bottom"
-        fontSize={0.7}
+        fontSize={0.8}
         anchorAlignment="center"
       />
     </board>,
@@ -123,51 +124,14 @@ test("JST connectors without insertionDirection are not warned about on an infer
 
   expect(warnings.map((warning) => warning.message)).toMatchInlineSnapshot(`
     [
-      "J3 is facing y- but should face y+ so the connector is accessible from the board edge",
+      "J3 is facing y- but should face x- so the connector is accessible from the board edge",
     ]
   `)
 
-  // circuit-to-svg does not draw this warning: mark every warned connector and
-  // whether its direction was declared by the footprint or guessed.
-  const warningMarkers = warnings.flatMap((warning): AnyCircuitElement[] => {
-    const pcbComponent = circuitJson.find(
-      (element): element is PcbComponent =>
-        element.type === "pcb_component" &&
-        element.pcb_component_id === warning.pcb_component_id,
-    )!
-    const textSide = pcbComponent.center.y < 0 ? 1 : -1
-    return [
-      {
-        type: "pcb_note_rect",
-        pcb_note_rect_id: `warned_rect_${warning.pcb_component_id}`,
-        center: pcbComponent.center,
-        width: pcbComponent.width + 1,
-        height: pcbComponent.height + 1,
-        layer: "top",
-        stroke_width: 0.1,
-        is_filled: false,
-        has_stroke: true,
-        is_stroke_dashed: true,
-        color: "#ff9800",
-      },
-      {
-        type: "pcb_note_text",
-        pcb_note_text_id: `warned_text_${warning.pcb_component_id}`,
-        font: "tscircuit2024",
-        font_size: 0.6,
-        text: `warned: ${pcbComponent.insertion_direction ? "declared" : "guessed"} ${warning.facing_direction}`,
-        anchor_position: {
-          x: pcbComponent.center.x,
-          y: pcbComponent.center.y + textSide * 6.6,
-        },
-        anchor_alignment: "center",
-        layer: "top",
-        color: "#ff9800",
-      },
-    ]
-  })
-
   expect(
-    convertCircuitJsonToPcbSvg([...circuitJson, ...warningMarkers]),
+    convertCircuitJsonToPcbSvg([...circuitJson, ...warnings], {
+      shouldDrawErrors: true,
+      shouldDrawWarnings: true,
+    }),
   ).toMatchSvgSnapshot(import.meta.path)
 })
