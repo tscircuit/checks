@@ -53,13 +53,12 @@ const JstSh3Footprint = (props: { insertionDirection?: "from_bottom" }) => (
 /**
  * JST headers are made in a top-entry and a side-entry version. J1 and J2 are
  * top-entry headers that do not declare an insertionDirection: J1 uses the
- * stock footprint, J2 a part's own land pattern. Each is warned about with a
- * side-entry direction inferred from its pads, although its cable plugs in from
- * above the board.
+ * stock footprint, J2 a part's own land pattern. Their pads do not say where
+ * the cable enters, so the check does not warn about them on a guess.
  *
  * J3 is the control: it declares its direction, so its warning is real.
  */
-test("repro: JST connectors without insertionDirection are warned about with an inferred side-entry direction", async () => {
+test("JST connectors without insertionDirection are not warned about on an inferred direction", async () => {
   const circuit = new Circuit()
   circuit.add(
     <board width="30mm" height="16mm" routingDisabled>
@@ -124,8 +123,6 @@ test("repro: JST connectors without insertionDirection are warned about with an 
 
   expect(warnings.map((warning) => warning.message)).toMatchInlineSnapshot(`
     [
-      "J1 is inferred to face y+ from its cable insertion center because no explicit footprint insertionDirection is defined, but should face y- so the connector is accessible from the board edge. Set insertionDirection on the <footprint> to specify the actual direction in the footprint's unrotated orientation; for example, <footprint insertionDirection="from_above"> for a connector accessed from above the PCB (+Z).",
-      "J2 is inferred to face y+ from its cable insertion center because no explicit footprint insertionDirection is defined, but should face y- so the connector is accessible from the board edge. Set insertionDirection on the <footprint> to specify the actual direction in the footprint's unrotated orientation; for example, <footprint insertionDirection="from_above"> for a connector accessed from above the PCB (+Z).",
       "J3 is facing y- but should face y+ so the connector is accessible from the board edge",
     ]
   `)
