@@ -6,7 +6,6 @@ import {
 import { checkPcbTraceSelfShorts } from "../check-pcb-trace-self-shorts"
 import { cju } from "@tscircuit/circuit-json-util"
 import { getPrimaryId } from "@tscircuit/circuit-json-util"
-import { segmentToBoundsMinDistance } from "@tscircuit/math-utils"
 import { segmentToSegmentMinDistance } from "@tscircuit/math-utils"
 import type {
   AnyCircuitElement,
@@ -37,7 +36,6 @@ import {
   getPcbBoard,
 } from "lib/drc-defaults"
 import { getLayersOfPcbElement } from "../util/getLayersOfPcbElement"
-import { getClosestPointBetweenSegmentAndBounds } from "./getClosestPointBetweenSegmentAndBounds"
 import { getClosestPointBetweenSegments } from "./getClosestPointBetweenSegments"
 import {
   type Collidable,
@@ -329,20 +327,12 @@ export function checkEachPcbTraceNonOverlapping(
         continue
       }
 
-      // Handle generic case of hitting the bounds of any collidable obstacle
-      // using the bounds of the collidable obstacle
-      const gap =
-        segmentToBoundsMinDistance(
-          { x: segmentA.x1, y: segmentA.y1 },
-          { x: segmentA.x2, y: segmentA.y2 },
-          getCollidableBounds(obj),
-        ) -
-        segmentA.thickness / 2
+      const { gap, center } = getTraceObstacleClearance(segmentA, obj)
       if (gap + EPSILON < requiredMargin) {
         const pcb_trace_error_id = `overlap_${segmentA.pcb_trace_id}_${primaryObjId}`
         if (errorIds.has(pcb_trace_error_id)) continue
         errorIds.add(pcb_trace_error_id)
-        if (obj.type === "pcb_keepout" && obj.warning_only) {
+        if (obj.warning_only) {
           errors.push({
             type: "pcb_keepout_overlap_warning",
             warning_type: "pcb_keepout_overlap_warning",
@@ -350,10 +340,7 @@ export function checkEachPcbTraceNonOverlapping(
             pcb_keepout_id: obj.pcb_keepout_id,
             pcb_trace_ids: [segmentA.pcb_trace_id],
             message: `PCB trace ${getReadableName(segmentA.pcb_trace_id)} violates advisory PCB keepout "${getReadableNameForElement(circuitJson, obj.pcb_keepout_id)}"`,
-            center: getClosestPointBetweenSegmentAndBounds(
-              segmentA,
-              getCollidableBounds(obj),
-            ),
+            center,
             subcircuit_id:
               segmentA._pcbTrace.subcircuit_id ?? obj.subcircuit_id,
           })
@@ -370,17 +357,9 @@ export function checkEachPcbTraceNonOverlapping(
           pcb_trace_id: segmentA.pcb_trace_id,
           source_trace_id: "",
           pcb_trace_error_id,
-          pcb_component_ids: [
-            "pcb_component_id" in obj ? obj.pcb_component_id : undefined,
-          ].filter(Boolean) as string[],
-          center: getClosestPointBetweenSegmentAndBounds(
-            segmentA,
-            getCollidableBounds(obj),
-          ),
-          pcb_port_ids: [
-            ...getPcbPortIdsConnectedToTraces([segmentA._pcbTrace]),
-            "pcb_port_id" in obj ? obj.pcb_port_id : undefined,
-          ].filter(Boolean) as string[],
+          pcb_component_ids: obj.pcb_component_id ? [obj.pcb_component_id] : [],
+          center,
+          pcb_port_ids: getPcbPortIdsConnectedToTraces([segmentA._pcbTrace]),
         })
       }
     }
