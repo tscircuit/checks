@@ -8,6 +8,8 @@ import type {
   PcbCourtyardCircle,
   PcbCourtyardOutline,
   PcbCourtyardOverlapError,
+  PcbCourtyardPill,
+  PcbCourtyardPolygon,
   PcbCourtyardRect,
 } from "circuit-json"
 
@@ -15,6 +17,8 @@ type CourtyardElement =
   | PcbCourtyardRect
   | PcbCourtyardCircle
   | PcbCourtyardOutline
+  | PcbCourtyardPolygon
+  | PcbCourtyardPill
 
 function getCourtyardPolygon(el: CourtyardElement): { x: number; y: number }[] {
   if (el.type === "pcb_courtyard_rect") {
@@ -43,6 +47,49 @@ function getCourtyardPolygon(el: CourtyardElement): { x: number; y: number }[] {
         y: el.center.y + el.radius * Math.sin(a),
       }
     })
+  }
+  if (el.type === "pcb_courtyard_pill") {
+    const hw = el.width / 2
+    const hh = el.height / 2
+    const r = Math.max(0, Math.min(el.radius, hw, hh))
+    if (r === 0) {
+      return [
+        { x: el.center.x - hw, y: el.center.y - hh },
+        { x: el.center.x + hw, y: el.center.y - hh },
+        { x: el.center.x + hw, y: el.center.y + hh },
+        { x: el.center.x - hw, y: el.center.y + hh },
+      ]
+    }
+    const segmentsPerCorner = 8
+    const corners = [
+      { cx: el.center.x + (hw - r), cy: el.center.y + (hh - r), start: 0 },
+      {
+        cx: el.center.x - (hw - r),
+        cy: el.center.y + (hh - r),
+        start: Math.PI / 2,
+      },
+      {
+        cx: el.center.x - (hw - r),
+        cy: el.center.y - (hh - r),
+        start: Math.PI,
+      },
+      {
+        cx: el.center.x + (hw - r),
+        cy: el.center.y - (hh - r),
+        start: (3 * Math.PI) / 2,
+      },
+    ]
+    const pts: { x: number; y: number }[] = []
+    for (const { cx, cy, start } of corners) {
+      for (let i = 0; i <= segmentsPerCorner; i++) {
+        const a = start + (Math.PI / 2) * (i / segmentsPerCorner)
+        pts.push({ x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) })
+      }
+    }
+    return pts
+  }
+  if (el.type === "pcb_courtyard_polygon") {
+    return el.points
   }
   return el.outline
 }
@@ -93,7 +140,9 @@ export function checkCourtyardOverlap(
       (el): el is CourtyardElement =>
         el.type === "pcb_courtyard_rect" ||
         el.type === "pcb_courtyard_circle" ||
-        el.type === "pcb_courtyard_outline",
+        el.type === "pcb_courtyard_outline" ||
+        el.type === "pcb_courtyard_polygon" ||
+        el.type === "pcb_courtyard_pill",
     )
     .filter((el) => !doNotPlaceComponentIds.has(el.pcb_component_id))
 
