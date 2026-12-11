@@ -26,7 +26,7 @@
     "@types/debug": "^4.1.12",
     "bun-match-svg": "^0.0.11",
     "circuit-json": "https://pkg.pr.new/tscircuit/circuit-json@ff7a371",
-    "circuit-json-to-connectivity-map": "^0.0.30",
+    "circuit-json-to-connectivity-map": "^0.0.38",
     "circuit-to-svg": "^0.0.458",
     "debug": "^4.3.5",
     "format-si-unit": "^0.0.12",
