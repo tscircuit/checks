@@ -1,6 +1,18 @@
 import { expect, test } from "bun:test"
 import type { AnyCircuitElement } from "circuit-json"
+import { convertCircuitJsonToPcbSvg } from "circuit-to-svg"
 import { checkCourtyardOverlap } from "lib/check-courtyard-overlap/checkCourtyardOverlap"
+
+const pcbBoard: AnyCircuitElement = {
+  type: "pcb_board",
+  pcb_board_id: "pcb_board_1",
+  center: { x: 1, y: 0 },
+  width: 12,
+  height: 8,
+  thickness: 1.6,
+  num_layers: 2,
+  material: "fr4",
+}
 
 const makeComponents = (
   layerA: "top" | "bottom" = "top",
@@ -75,6 +87,13 @@ test("detects overlapping pcb_courtyard_polygon elements and ignores separated o
   expect(errors).toHaveLength(1)
   expect(errors[0]?.pcb_component_ids).toEqual(["pc_1", "pc_2"])
 
+  expect(
+    convertCircuitJsonToPcbSvg([pcbBoard, ...overlapping, ...errors], {
+      shouldDrawErrors: true,
+      showCourtyards: true,
+    }),
+  ).toMatchSvgSnapshot(import.meta.path, "polygon-overlap")
+
   const separated: AnyCircuitElement[] = [
     ...makeComponents(),
     overlapping[4]!,
@@ -135,6 +154,13 @@ test("detects overlapping pcb_courtyard_pill elements and ignores separated pill
   const errors = checkCourtyardOverlap(overlapping)
   expect(errors).toHaveLength(1)
   expect(errors[0]?.pcb_component_ids).toEqual(["pc_1", "pc_2"])
+
+  expect(
+    convertCircuitJsonToPcbSvg([pcbBoard, ...overlapping, ...errors], {
+      shouldDrawErrors: true,
+      showCourtyards: true,
+    }),
+  ).toMatchSvgSnapshot(import.meta.path, "pill-overlap")
 
   // Corner of the pill bounding box should not overlap thanks to rounded endcaps
   const cornerClear: AnyCircuitElement[] = [
