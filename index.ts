@@ -73,3 +73,5 @@ export {
   checkPcbBoardSupport,
   type PcbBoardSupportError,
 } from "./lib/check-pcb-board-support"
+
+export { checkFirmwareCompatibility } from "./lib/check-firmware-compatibility"
