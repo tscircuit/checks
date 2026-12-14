@@ -4,6 +4,9 @@ import { join } from "node:path"
 
 const projectDir = process.cwd()
 const tempDir = await mkdtemp(join(tmpdir(), "checks-consumer-"))
+const { devDependencies } = await Bun.file(
+  join(projectDir, "package.json"),
+).json()
 
 async function run(cmd: string[], cwd: string) {
   const child = Bun.spawn(cmd, { cwd, stdout: "inherit", stderr: "inherit" })
@@ -28,18 +31,30 @@ try {
         "@tscircuit/checks": `file:${join(tempDir, archive)}`,
         "@tscircuit/core": "0.0.2079",
         // The consuming application selects compatible versions for wildcard peers.
-        "@tscircuit/circuit-json-util": "0.0.119",
+        "@tscircuit/circuit-json-util":
+          devDependencies["@tscircuit/circuit-json-util"],
+        "circuit-json": devDependencies["circuit-json"],
         tscircuit: "0.0.2744",
         "circuit-json-to-pnp-csv": "0.0.18",
+      },
+      overrides: {
+        "circuit-json": devDependencies["circuit-json"],
       },
     }),
   )
   await writeFile(
     join(tempDir, "smoke.ts"),
-    `import { checkPcbTraceSelfShorts } from "@tscircuit/checks"
+    `import { checkFirmwareCompatibility, checkPcbTraceSelfShorts } from "@tscircuit/checks"
 import { Circuit } from "@tscircuit/core"
 if (checkPcbTraceSelfShorts([]).length !== 0) throw new Error("Unexpected empty-circuit errors")
 if (typeof Circuit !== "function") throw new Error("Core failed to load")
+const errors = checkFirmwareCompatibility([
+  { type: "source_component", ftype: "simple_chip", source_component_id: "converter", name: "U1" },
+  { type: "source_port", source_port_id: "enable", source_component_id: "converter", name: "EN", pin_number: 6, is_software_control: true },
+])
+if (errors.length !== 1 || errors[0].rule !== "control_mode_unspecified") {
+  throw new Error("Packed firmware checks failed to report the missing control mode")
+}
 console.log("Packed checks and core loaded with the legacy PnP dependency present")
 `,
   )
