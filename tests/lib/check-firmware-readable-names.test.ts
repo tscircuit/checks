@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { checkFirmwareCompatibility } from "../.."
+import { checkFirmwareCompatibility } from "../../index"
 import { firmwareCompatibilityFixture } from "../fixtures/firmware-compatibility"
 
 test("unnamed firmware diagnostics never expose database identifiers", () => {

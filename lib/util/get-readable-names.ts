@@ -9,33 +9,19 @@ import {
   getReadableNameForElement,
   getBoundsOfPcbElements,
   getPrimaryId,
+  getReadableCircuitName,
 } from "@tscircuit/circuit-json-util"
-
-const CIRCUIT_JSON_ID_PATTERN =
-  /\b(?:pcb|source|schematic|subcircuit)_[a-z0-9_]+\b/i
-
-const sanitizeReadableName = (
-  candidate: string | null | undefined,
-  id: string,
-  fallbackLabel: string,
-): string => {
-  if (
-    !candidate ||
-    candidate === id ||
-    (id.length > 0 && candidate.includes(id)) ||
-    CIRCUIT_JSON_ID_PATTERN.test(candidate)
-  ) {
-    return fallbackLabel
-  }
-  return candidate
-}
 
 const firstReadableName = (
   candidates: Array<string | null | undefined>,
   id: string,
 ): string => {
   for (const candidate of candidates) {
-    const readableName = sanitizeReadableName(candidate, id, "")
+    const readableName = getReadableCircuitName({
+      name: candidate,
+      id,
+      fallback: "",
+    })
     if (readableName) return readableName
   }
   return ""
@@ -135,11 +121,11 @@ export const getReadableNameForSourceTrace = (
   circuitJson: AnyCircuitElement[],
   sourceTrace: SourceTrace,
 ): string => {
-  const displayName = sanitizeReadableName(
-    sourceTrace.display_name,
-    sourceTrace.source_trace_id,
-    "",
-  )
+  const displayName = getReadableCircuitName({
+    name: sourceTrace.display_name,
+    id: sourceTrace.source_trace_id,
+    fallback: "",
+  })
   if (displayName) return displayName
 
   const connectedPortNames: string[] = []
@@ -168,11 +154,11 @@ export const getReadableNameForSourceTrace = (
 
       const sourceComponentName =
         sourceComponent?.type === "source_component"
-          ? sanitizeReadableName(
-              sourceComponent.name,
-              sourceComponent.source_component_id,
-              "",
-            )
+          ? getReadableCircuitName({
+              name: sourceComponent.name,
+              id: sourceComponent.source_component_id,
+              fallback: "",
+            })
           : ""
 
       const sourcePortName = firstReadableName(
@@ -222,11 +208,11 @@ export const getReadableNameForElementId = (
         record.source_component_id === element.source_component_id,
     )
     if (component?.type === "source_component")
-      return sanitizeReadableName(
-        component.name,
-        component.source_component_id,
-        "unnamed component",
-      )
+      return getReadableCircuitName({
+        name: component.name,
+        id: component.source_component_id,
+        fallback: "unnamed component",
+      })
   }
   if (
     (element.type === "pcb_smtpad" || element.type === "pcb_plated_hole") &&
@@ -307,14 +293,13 @@ export const getReadableNameForGroup = (
   circuitJson: AnyCircuitElement[],
   groupId: string,
 ): string =>
-  sanitizeReadableName(
-    getReadableNameForElement(circuitJson, groupId),
-    groupId,
-    "group",
-  )
+  getReadableCircuitName({
+    name: getReadableNameForElement(circuitJson, groupId),
+    id: groupId,
+    fallback: "group",
+  })
 
-export const containsCircuitJsonId = (message: string): boolean =>
-  CIRCUIT_JSON_ID_PATTERN.test(message)
+export { containsCircuitJsonId } from "@tscircuit/circuit-json-util"
 
 export function getReadableNameForFootprintPad(
   circuitJson: AnyCircuitElement[],

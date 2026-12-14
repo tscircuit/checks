@@ -33,7 +33,8 @@ export function checkSoftwareControl(
     (port) =>
       port.source_component_id !== sourcePort.source_component_id &&
       port.is_gpio === true &&
-      (port.is_output === true || port.is_bidirectional === true),
+      (port.is_output === true ||
+        (port.is_bidirectional === true && port.is_input !== true)),
   )
   const tiedHigh = net !== undefined && ctx.powerNets.has(net)
   const tiedLow = net !== undefined && ctx.groundNets.has(net)

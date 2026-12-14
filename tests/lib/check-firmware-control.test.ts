@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { checkFirmwareCompatibility } from "../.."
+import { checkFirmwareCompatibility } from "../../index"
 import {
   addReferenceCapacitor,
   firmwareCompatibilityFixture,
@@ -10,6 +10,7 @@ test("converter enable requires an explicit control mode and an output-capable G
     "unspecified",
     "unwired",
     "input_only",
+    "input_with_bidirectional_capability",
     "fixed_supply",
     "wrong_supply_pin",
   ]) {
@@ -24,10 +25,13 @@ test("converter enable requires an explicit control mode and an output-capable G
       if (
         elm.type === "source_port" &&
         elm.name === "PA0" &&
-        fault === "input_only"
+        (fault === "input_only" ||
+          fault === "input_with_bidirectional_capability")
       ) {
         elm.is_output = false
         elm.is_input = true
+        if (fault === "input_with_bidirectional_capability")
+          elm.is_bidirectional = true
       }
       if (
         elm.type === "source_trace" &&

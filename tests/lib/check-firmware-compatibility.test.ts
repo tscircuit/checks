@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { any_circuit_element } from "circuit-json"
-import { checkFirmwareCompatibility, runAllNetlistChecks } from "../.."
+import { checkFirmwareCompatibility, runAllNetlistChecks } from "../../index"
 import {
   addReferenceCapacitor,
   firmwareCompatibilityFixture,

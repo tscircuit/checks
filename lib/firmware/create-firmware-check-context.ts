@@ -1,13 +1,16 @@
+import {
+  getUnpopulatedSourceComponentIds,
+  findSourcePortByPinReference,
+  type SourceComponentId,
+} from "@tscircuit/circuit-json-util"
 import type {
   AnyCircuitElement,
-  SourceComponentBase,
   SourcePort,
   SourceSimpleCapacitor,
 } from "circuit-json"
 import { getSourcePortConnectivityMapFromCircuitJson } from "circuit-json-to-connectivity-map"
 
 type SourcePortId = SourcePort["source_port_id"]
-type SourceComponentId = SourceComponentBase["source_component_id"]
 // Connectivity-map keys are opaque equivalence-class names, not component IDs.
 type SourceConnectivityKey = string
 
@@ -25,7 +28,17 @@ export interface FirmwareCheckContext {
 export function createFirmwareCheckContext(
   circuitJson: AnyCircuitElement[],
 ): FirmwareCheckContext {
-  const connectivity = getSourcePortConnectivityMapFromCircuitJson(circuitJson)
+  const unpopulatedComponents = getUnpopulatedSourceComponentIds(circuitJson)
+  // Copper connections remain, but a component omitted from assembly cannot
+  // short its terminals internally.
+  const connectivity = getSourcePortConnectivityMapFromCircuitJson(
+    circuitJson.filter(
+      (element) =>
+        (element.type !== "source_component" &&
+          element.type !== "source_component_internal_connection") ||
+        !unpopulatedComponents.has(element.source_component_id),
+    ),
+  )
   const ctx: FirmwareCheckContext = {
     circuitJson,
     sourcePorts: [],
@@ -35,14 +48,6 @@ export function createFirmwareCheckContext(
     groundNets: new Set(),
     powerNets: new Set(),
     capacitorNets: new Map(),
-  }
-  const unpopulatedComponents = new Set<SourceComponentId>()
-  for (const elm of circuitJson) {
-    if (
-      (elm.type === "source_component" || elm.type === "pcb_component") &&
-      elm.do_not_place
-    )
-      unpopulatedComponents.add(elm.source_component_id)
   }
   for (const elm of circuitJson) {
     if (elm.type === "source_net") {
@@ -102,15 +107,8 @@ export function findLocalFirmwarePort(
   ctx: FirmwareCheckContext,
 ): SourcePort | undefined {
   if (!sourcePort.source_component_id) return undefined
-  const matches = (
-    ctx.portsByComponent.get(sourcePort.source_component_id) ?? []
-  ).filter(
-    (port) =>
-      port.name === pinName ||
-      port.port_hints?.includes(pinName) ||
-      (port.pin_number !== undefined &&
-        (String(port.pin_number) === pinName ||
-          `pin${port.pin_number}` === pinName)),
+  return findSourcePortByPinReference(
+    ctx.portsByComponent.get(sourcePort.source_component_id) ?? [],
+    pinName,
   )
-  return matches.length === 1 ? matches[0] : undefined
 }

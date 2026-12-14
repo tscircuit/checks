@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { checkFirmwareCompatibility } from "../.."
+import { checkFirmwareCompatibility } from "../../index"
 import {
   addReferenceCapacitor,
   firmwareCompatibilityFixture,

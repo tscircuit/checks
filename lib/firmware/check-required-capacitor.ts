@@ -80,7 +80,7 @@ export function checkRequiredCapacitor(
       createFirmwareError({
         rule: "required_capacitor_missing",
         sourcePorts: [sourcePort, ...returnPorts],
-        message: `${pinName} requires a populated capacitor to its declared reference return for the selected firmware/peripheral mode. Add the capacitor and connect both terminals to the required pins.`,
+        message: `${pinName} requires a populated capacitor to its declared reference return. Add the capacitor and connect both terminals to the required pins.`,
       }),
     ]
   const totalCapacitance = capacitors.reduce(
