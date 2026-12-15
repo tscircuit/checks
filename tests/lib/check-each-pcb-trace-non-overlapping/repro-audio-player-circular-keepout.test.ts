@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test"
-import { pointToSegmentDistance } from "@tscircuit/math-utils"
+import {
+  pointToSegmentClosestPoint,
+  pointToSegmentDistance,
+} from "@tscircuit/math-utils"
 import type { AnyCircuitElement, PCBKeepout, PcbTrace } from "circuit-json"
 import { convertCircuitJsonToPcbSvg } from "circuit-to-svg"
 import { checkEachPcbTraceNonOverlapping } from "lib/check-each-pcb-trace-non-overlapping/check-each-pcb-trace-non-overlapping"
@@ -128,4 +131,157 @@ test("repro: audio-player VBUS trace falsely fails circular keepout clearance", 
       includeVersion: false,
     }),
   ).toMatchSvgSnapshot(import.meta.path)
+
+  // Show the same checked segment in its original J1 footprint. The surrounding
+  // pads, hole and via are display context from R10, not extra DRC inputs.
+  const via = { x: -23.94980979619323, y: 26.73696740674468 }
+  const padX = -22.3350062
+  const vbusY = 27.8999952
+  const vbusTrace: PcbTrace = {
+    ...trace,
+    route: [
+      { ...via, width: 0.55 },
+      { x: -23.784, y: 26.936415697005774, width: 0.55 },
+      { x: -23.496080792310885, y: 27.224334904694892, width: 0.2 },
+      start,
+      end,
+      { x: -22.4025, y: 27.657 },
+      { x: -22.4025, y: 27.8325014 },
+      { x: padX, y: vbusY },
+    ].map((point) => ({
+      route_type: "wire",
+      layer: "top",
+      width: traceWidth,
+      ...point,
+    })),
+  }
+  // Keep the original board's diagnostic names for the PCB view.
+  const pcb: AnyCircuitElement[] = [
+    {
+      type: "source_trace",
+      source_trace_id: "source_trace_vbus",
+      display_name: "J1.VBUS1 to J1.VBUS2",
+      connected_source_port_ids: [],
+      connected_source_net_ids: [],
+    },
+    { ...keepout, description: undefined },
+    vbusTrace,
+  ]
+  const pcbErrors = checkEachPcbTraceNonOverlapping(pcb, { minClearance })
+  expect(pcbErrors).toHaveLength(1)
+  expect(pcbErrors[0]!.message).toContain("gap: 0.007mm")
+  const footprint: AnyCircuitElement[] = [
+    {
+      type: "pcb_board",
+      pcb_board_id: "pcb_board_0",
+      center: { x: 0, y: 0 },
+      width: 60,
+      height: 75,
+      material: "fr4",
+      thickness: 1.6,
+      num_layers: 2,
+    },
+    {
+      type: "pcb_hole",
+      pcb_hole_id: "pcb_hole_3",
+      ...keepout.center,
+      hole_shape: "circle",
+      hole_diameter: 0.649986,
+    },
+    {
+      type: "pcb_via",
+      pcb_via_id: "pcb_via_384",
+      ...via,
+      hole_diameter: 0.2,
+      outer_diameter: 0.4,
+      layers: ["top", "bottom"],
+      from_layer: "bottom",
+      to_layer: "top",
+      pcb_trace_id: trace.pcb_trace_id,
+    },
+    ...[
+      { y: 26.749934, height: 0.2999994 },
+      { y: 27.250059999999998, height: 0.2999994 },
+      { y: vbusY, height: 0.5999988 },
+      { y: 28.6999936, height: 0.5999988, corner_radius: 0.25 },
+    ].map((pad, i) => ({
+      type: "pcb_smtpad" as const,
+      pcb_smtpad_id: `pcb_smtpad_j1_${i}`,
+      shape: "rect" as const,
+      layer: "top" as const,
+      x: padX,
+      width: 1.1500104,
+      ...pad,
+    })),
+  ]
+
+  const closest = pointToSegmentClosestPoint(keepout.center, start, end)
+  const centerDistance = keepout.radius + actualGap + traceWidth / 2
+  const gapPoint = (offset: number) => ({
+    x:
+      keepout.center.x +
+      ((closest.x - keepout.center.x) * (keepout.radius + offset)) /
+        centerDistance,
+    y:
+      keepout.center.y +
+      ((closest.y - keepout.center.y) * (keepout.radius + offset)) /
+        centerDistance,
+  })
+  const middle = gapPoint(actualGap / 2)
+  const inner = gapPoint(0)
+  const outer = gapPoint(actualGap)
+  const labels: AnyCircuitElement[] = [
+    ...[
+      { text: "J1 USB-C", x: -24.93, y: 28.85 },
+      { text: "Keepout", x: -24.88, y: 28.4 },
+      { text: "VBUS", x: padX, y: vbusY },
+      { text: `${actualGap.toFixed(3)} mm`, x: -24.89, y: 27.73 },
+      { text: `Min ${minClearance.toFixed(3)} mm`, x: -24.89, y: 27.46 },
+    ].map(({ text, x, y }, i) => ({
+      type: "pcb_note_text" as const,
+      pcb_note_text_id: `label_${i}`,
+      text,
+      anchor_position: { x, y },
+      anchor_alignment: "center" as const,
+      layer: "top" as const,
+      font: "tscircuit2024" as const,
+      font_size: 0.13,
+      color: "#ffffff",
+      ccw_rotation: 0,
+    })),
+    ...[
+      [-24.45, 28.39, -24.07, 28.39],
+      [-24.42, 27.73, -23.66, 27.6],
+      [-23.66, 27.6, middle.x, middle.y],
+      [inner.x, inner.y, outer.x, outer.y],
+    ].map(([x1, y1, x2, y2], i) => ({
+      type: "pcb_note_line" as const,
+      pcb_note_line_id: `leader_${i}`,
+      x1,
+      y1,
+      x2,
+      y2,
+      layer: "top" as const,
+      stroke_width: 0.011,
+      color: "#65dcff",
+    })),
+  ]
+  await expect(
+    convertCircuitJsonToPcbSvg(
+      [...pcb, ...footprint, ...labels, ...pcbErrors],
+      {
+        layer: "top",
+        width: 1100,
+        height: 760,
+        viewport: { minX: -25.7, maxX: -21.45, minY: 26.38, maxY: 29.32 },
+        showPcbNotes: true,
+        showErrorsInTextOverlay: true,
+        shouldDrawRatsNest: false,
+        includeVersion: false,
+      },
+    ),
+  ).toMatchSvgSnapshot(
+    import.meta.path,
+    "repro-audio-player-circular-keepout-pcb",
+  )
 })
