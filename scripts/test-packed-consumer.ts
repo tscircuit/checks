@@ -44,16 +44,16 @@ try {
   )
   await writeFile(
     join(tempDir, "smoke.ts"),
-    `import { checkFirmwareCompatibility, checkPcbTraceSelfShorts } from "@tscircuit/checks"
+    `import { checkSourceDecouplingCapacitors, checkPcbTraceSelfShorts } from "@tscircuit/checks"
 import { Circuit } from "@tscircuit/core"
 if (checkPcbTraceSelfShorts([]).length !== 0) throw new Error("Unexpected empty-circuit errors")
 if (typeof Circuit !== "function") throw new Error("Core failed to load")
-const warnings = checkFirmwareCompatibility([
+const warnings = checkSourceDecouplingCapacitors([
   { type: "source_component", ftype: "simple_chip", source_component_id: "converter", name: "U1" },
-  { type: "source_port", source_port_id: "enable", source_component_id: "converter", name: "EN", pin_number: 6, is_software_control: true },
+  { type: "source_port", source_port_id: "enable", source_component_id: "converter", name: "VDD", pin_number: 6, should_have_decoupling_capacitor: true },
 ])
-if (warnings.length !== 1 || warnings[0].rule !== "control_mode_unspecified") {
-  throw new Error("Packed firmware checks failed to report the missing control mode")
+if (warnings.length !== 1 || warnings[0].rule !== "required_capacitor_missing") {
+  throw new Error("Packed firmware checks failed to report the missing decoupling capacitor")
 }
 console.log("Packed checks and core loaded with the legacy PnP dependency present")
 `,
