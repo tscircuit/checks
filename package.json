@@ -36,7 +36,7 @@
     "@tscircuit/circuit-json-to-flattenjs": "https://jscdn.tscircuit.com/@tscircuit/circuit-json-to-flattenjs/0.0.3.tgz",
     "@tscircuit/core": "^0.0.2142",
     "tscircuit-for-length-tests": "npm:tscircuit@0.0.2568",
-    "@tscircuit/circuit-json-util": "https://pkg.pr.new/@tscircuit/circuit-json-util@fd85c61b71e96d7cdaab6f4c53758be551934fac",
+    "@tscircuit/circuit-json-util": "https://pkg.pr.new/@tscircuit/circuit-json-util@cac5281c41d090420be1316b5d4c5f9cb98ab813",
     "@tscircuit/circuit-json-pcb-style-analysis": "https://jscdn.tscircuit.com/@tscircuit/circuit-json-pcb-style-analysis/0.0.7.tgz"
   },
   "peerDependencies": {
@@ -52,6 +52,6 @@
   },
   "overrides": {
     "circuit-json": "https://pkg.pr.new/circuit-json@418d6a99b92b3628094b45df57ca7fe290c1f513",
-    "@tscircuit/circuit-json-util": "https://pkg.pr.new/@tscircuit/circuit-json-util@fd85c61b71e96d7cdaab6f4c53758be551934fac"
+    "@tscircuit/circuit-json-util": "https://pkg.pr.new/@tscircuit/circuit-json-util@cac5281c41d090420be1316b5d4c5f9cb98ab813"
   }
 }
