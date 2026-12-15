@@ -31,4 +31,15 @@ test("a disconnected, shorted or nonpositive capacitor cannot satisfy decoupling
       : element,
   )
   expect(checkSourceDecouplingCapacitors(shorted)).toHaveLength(1)
+  const unknownGround = circuit.map((pin) =>
+    pin.type === "source_port" && pin.source_port_id === "ground"
+      ? { ...pin, requires_ground: false }
+      : pin,
+  )
+  expect(checkSourceDecouplingCapacitors(unknownGround)).toMatchObject([
+    {
+      rule: "configuration_incomplete",
+      message: expect.stringContaining("cannot be verified"),
+    },
+  ])
 })
