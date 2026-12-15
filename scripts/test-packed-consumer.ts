@@ -50,7 +50,8 @@ if (checkPcbTraceSelfShorts([]).length !== 0) throw new Error("Unexpected empty-
 if (typeof Circuit !== "function") throw new Error("Core failed to load")
 const warnings = checkSourceDecouplingCapacitors([
   { type: "source_component", ftype: "simple_chip", source_component_id: "converter", name: "U1" },
-  { type: "source_port", source_port_id: "enable", source_component_id: "converter", name: "VDD", pin_number: 6, should_have_decoupling_capacitor: true },
+  { type: "source_port", source_port_id: "supply", source_component_id: "converter", name: "VDD", pin_number: 6, should_have_decoupling_capacitor: true },
+  { type: "source_port", source_port_id: "ground", source_component_id: "converter", name: "GND", pin_number: 3, requires_ground: true },
 ])
 if (warnings.length !== 1 || warnings[0].rule !== "required_capacitor_missing") {
   throw new Error("Packed firmware checks failed to report the missing decoupling capacitor")
