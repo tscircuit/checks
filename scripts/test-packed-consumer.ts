@@ -48,11 +48,11 @@ try {
 import { Circuit } from "@tscircuit/core"
 if (checkPcbTraceSelfShorts([]).length !== 0) throw new Error("Unexpected empty-circuit errors")
 if (typeof Circuit !== "function") throw new Error("Core failed to load")
-const errors = checkFirmwareCompatibility([
+const warnings = checkFirmwareCompatibility([
   { type: "source_component", ftype: "simple_chip", source_component_id: "converter", name: "U1" },
   { type: "source_port", source_port_id: "enable", source_component_id: "converter", name: "EN", pin_number: 6, is_software_control: true },
 ])
-if (errors.length !== 1 || errors[0].rule !== "control_mode_unspecified") {
+if (warnings.length !== 1 || warnings[0].rule !== "control_mode_unspecified") {
   throw new Error("Packed firmware checks failed to report the missing control mode")
 }
 console.log("Packed checks and core loaded with the legacy PnP dependency present")

@@ -59,7 +59,7 @@ test("a capacitor return cannot rely on an unpopulated zero-ohm ground link", ()
     },
   )
   expect(
-    checkFirmwareCompatibility(circuit).map((error) => error.rule),
+    checkFirmwareCompatibility(circuit).map((warning) => warning.rule),
   ).toEqual(["required_capacitor_missing"])
   const groundLink = circuit.find(
     (element) =>

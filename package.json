@@ -25,7 +25,7 @@
     "@types/bun": "^1.2.8",
     "@types/debug": "^4.1.12",
     "bun-match-svg": "^0.0.11",
-    "circuit-json": "https://pkg.pr.new/circuit-json@5c6d4f967d929d8278bbc11f2261c34bbb0ee9f6",
+    "circuit-json": "https://pkg.pr.new/circuit-json@b4353a1251bec3e6b235470c6c166ebac2c0d683",
     "circuit-json-to-connectivity-map": "^0.0.30",
     "circuit-to-svg": "^0.0.458",
     "debug": "^4.3.5",
@@ -36,7 +36,7 @@
     "@tscircuit/circuit-json-to-flattenjs": "https://jscdn.tscircuit.com/@tscircuit/circuit-json-to-flattenjs/0.0.3.tgz",
     "@tscircuit/core": "^0.0.2142",
     "tscircuit-for-length-tests": "npm:tscircuit@0.0.2568",
-    "@tscircuit/circuit-json-util": "https://pkg.pr.new/@tscircuit/circuit-json-util@fb4adda2754c4c8f650b6572f74ecd11678be42b",
+    "@tscircuit/circuit-json-util": "https://pkg.pr.new/@tscircuit/circuit-json-util@20d69064eaa88a05f1d2f6c4f31651223dc62910",
     "@tscircuit/circuit-json-pcb-style-analysis": "https://jscdn.tscircuit.com/@tscircuit/circuit-json-pcb-style-analysis/0.0.7.tgz"
   },
   "peerDependencies": {
@@ -51,7 +51,7 @@
     "flatbush": "^4.6.2"
   },
   "overrides": {
-    "circuit-json": "https://pkg.pr.new/circuit-json@5c6d4f967d929d8278bbc11f2261c34bbb0ee9f6",
-    "@tscircuit/circuit-json-util": "https://pkg.pr.new/@tscircuit/circuit-json-util@fb4adda2754c4c8f650b6572f74ecd11678be42b"
+    "circuit-json": "https://pkg.pr.new/circuit-json@b4353a1251bec3e6b235470c6c166ebac2c0d683",
+    "@tscircuit/circuit-json-util": "https://pkg.pr.new/@tscircuit/circuit-json-util@20d69064eaa88a05f1d2f6c4f31651223dc62910"
   }
 }

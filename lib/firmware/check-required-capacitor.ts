@@ -1,15 +1,18 @@
-import type { SourceFirmwareCompatibilityError, SourcePort } from "circuit-json"
+import type {
+  SourceFirmwareCompatibilityWarning,
+  SourcePort,
+} from "circuit-json"
 import { getReadableNameForSourcePort } from "../util/get-readable-names"
 import {
   findLocalFirmwarePort,
   type FirmwareCheckContext,
 } from "./create-firmware-check-context"
-import { createFirmwareError } from "./create-firmware-error"
+import { createFirmwareWarning } from "./create-firmware-warning"
 
 export function checkRequiredCapacitor(
   sourcePort: SourcePort,
   ctx: FirmwareCheckContext,
-): SourceFirmwareCompatibilityError[] {
+): SourceFirmwareCompatibilityWarning[] {
   if (
     !sourcePort.requires_decoupling_capacitor &&
     sourcePort.min_decoupling_capacitance === undefined &&
@@ -49,7 +52,7 @@ export function checkRequiredCapacitor(
     (minimum !== undefined && maximum !== undefined && minimum > maximum)
   )
     return [
-      createFirmwareError({
+      createFirmwareWarning({
         rule: "configuration_incomplete",
         sourcePorts: [sourcePort],
         message: `${pinName} has an incomplete capacitor requirement. Declare a unique local decouplingGroundPin or mark a local ground pin, and keep minimum capacitance at or below maximum capacitance.`,
@@ -77,7 +80,7 @@ export function checkRequiredCapacitor(
         })
   if (!capacitors.length)
     return [
-      createFirmwareError({
+      createFirmwareWarning({
         rule: "required_capacitor_missing",
         sourcePorts: [sourcePort, ...returnPorts],
         message: `${pinName} requires a populated capacitor to its declared reference return. Add the capacitor and connect both terminals to the required pins.`,
@@ -94,7 +97,7 @@ export function checkRequiredCapacitor(
     maximum !== undefined && totalCapacitance > maximum * (1 + 1e-9)
   if (!outsideMinimum && !outsideMaximum) return []
   return [
-    createFirmwareError({
+    createFirmwareWarning({
       rule: "decoupling_capacitance_out_of_range",
       sourcePorts: [
         sourcePort,

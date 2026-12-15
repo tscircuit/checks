@@ -1,6 +1,6 @@
 import type {
   AnyCircuitElement,
-  SourceFirmwareCompatibilityError,
+  SourceFirmwareCompatibilityWarning,
 } from "circuit-json"
 import { createFirmwareCheckContext } from "./firmware/create-firmware-check-context"
 import { checkSoftwareControl } from "./firmware/check-software-control"
@@ -11,7 +11,7 @@ import { checkRequiredCapacitor } from "./firmware/check-required-capacitor"
  */
 export function checkFirmwareCompatibility(
   circuitJson: AnyCircuitElement[],
-): SourceFirmwareCompatibilityError[] {
+): SourceFirmwareCompatibilityWarning[] {
   if (
     !circuitJson.some(
       (elm) =>

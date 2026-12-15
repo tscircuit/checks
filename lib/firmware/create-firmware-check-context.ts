@@ -2,6 +2,7 @@ import {
   getUnpopulatedSourceComponentIds,
   findSourcePortByPinReference,
   type SourceComponentId,
+  type SourcePortId,
 } from "@tscircuit/circuit-json-util"
 import type {
   AnyCircuitElement,
@@ -10,7 +11,6 @@ import type {
 } from "circuit-json"
 import { getSourcePortConnectivityMapFromCircuitJson } from "circuit-json-to-connectivity-map"
 
-type SourcePortId = SourcePort["source_port_id"]
 // Connectivity-map keys are opaque equivalence-class names, not component IDs.
 type SourceConnectivityKey = string
 

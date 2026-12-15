@@ -46,6 +46,6 @@ test("firmware rules follow transitive nets and internal aliases without crossin
   expect(checkFirmwareCompatibility(circuitJson)).toEqual([])
   circuitJson.pop()
   expect(
-    checkFirmwareCompatibility(circuitJson).map((error) => error.rule),
+    checkFirmwareCompatibility(circuitJson).map((warning) => warning.rule),
   ).toEqual(["required_capacitor_missing"])
 })

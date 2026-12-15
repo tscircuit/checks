@@ -32,7 +32,7 @@ test("reference capacitors must be populated and span the reference and return n
       }
     }
     expect(
-      checkFirmwareCompatibility(circuitJson).map((error) => error.rule),
+      checkFirmwareCompatibility(circuitJson).map((warning) => warning.rule),
     ).toEqual([
       fault === "small" || fault === "large"
         ? "decoupling_capacitance_out_of_range"

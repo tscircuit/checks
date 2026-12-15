@@ -9,13 +9,20 @@ import {
 test("MSPM0 reference capacitor is checked by both firmware and normal netlist checks", async () => {
   const circuitJson = firmwareCompatibilityFixture()
   expect(
-    checkFirmwareCompatibility(circuitJson).map((error) => error.rule),
+    checkFirmwareCompatibility(circuitJson).map((warning) => warning.rule),
   ).toEqual(["required_capacitor_missing"])
   expect(
     (await runAllNetlistChecks(circuitJson)).some(
-      (error) => error.type === "source_firmware_compatibility_error",
+      (warning) => warning.type === "source_firmware_compatibility_warning",
     ),
   ).toBe(true)
+  const [warning] = checkFirmwareCompatibility(circuitJson)
+  expect(warning).toMatchObject({
+    type: "source_firmware_compatibility_warning",
+    warning_type: "source_firmware_compatibility_warning",
+  })
+  expect(warning).not.toHaveProperty("error_type")
+  expect(warning).not.toHaveProperty("is_fatal")
   addReferenceCapacitor(circuitJson)
   expect(checkFirmwareCompatibility(circuitJson)).toEqual([])
   expect(

@@ -15,7 +15,7 @@ test("standby cannot silently remove its controller supply; deliberate shutdown 
     connected_source_net_ids: [],
   })
   expect(
-    checkFirmwareCompatibility(circuitJson).map((error) => error.rule),
+    checkFirmwareCompatibility(circuitJson).map((warning) => warning.rule),
   ).toEqual(["controller_power_removed"])
   for (const elm of circuitJson)
     if (elm.type === "source_port" && elm.name === "EN")

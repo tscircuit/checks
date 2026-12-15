@@ -7,12 +7,12 @@ test("unnamed firmware diagnostics never expose database identifiers", () => {
   for (const elm of circuitJson)
     if (elm.type === "source_component" || elm.type === "source_port")
       elm.name = ""
-  const errors = checkFirmwareCompatibility(circuitJson)
-  expect(errors.length).toBeGreaterThan(0)
-  expect(errors.map((error) => error.message).join(" ")).toContain(
+  const warnings = checkFirmwareCompatibility(circuitJson)
+  expect(warnings.length).toBeGreaterThan(0)
+  expect(warnings.map((warning) => warning.message).join(" ")).toContain(
     "unnamed component.unnamed pin",
   )
-  expect(errors.map((error) => error.message).join(" ")).not.toMatch(
+  expect(warnings.map((warning) => warning.message).join(" ")).not.toMatch(
     /source_(?:component|port)_/,
   )
 })

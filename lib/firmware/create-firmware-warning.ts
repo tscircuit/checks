@@ -1,10 +1,10 @@
 import {
-  source_firmware_compatibility_error,
+  source_firmware_compatibility_warning,
   type FirmwareCompatibilityRule,
   type SourcePort,
 } from "circuit-json"
 
-export function createFirmwareError({
+export function createFirmwareWarning({
   rule,
   message,
   sourcePorts,
@@ -13,8 +13,8 @@ export function createFirmwareError({
   message: string
   sourcePorts: SourcePort[]
 }) {
-  return source_firmware_compatibility_error.parse({
-    type: "source_firmware_compatibility_error",
+  return source_firmware_compatibility_warning.parse({
+    type: "source_firmware_compatibility_warning",
     rule,
     message,
     source_component_ids: [

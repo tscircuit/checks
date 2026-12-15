@@ -44,7 +44,7 @@ test("converter enable requires an explicit control mode and an output-capable G
       }
     }
     expect(
-      checkFirmwareCompatibility(circuitJson).map((error) => error.rule),
+      checkFirmwareCompatibility(circuitJson).map((warning) => warning.rule),
     ).toEqual([
       fault === "unspecified"
         ? "control_mode_unspecified"
