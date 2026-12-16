@@ -1,3 +1,4 @@
+import { isBoxClearlyInsideBoard } from "lib/util/is-box-inside-board"
 import type {
   AnyCircuitElement,
   PcbBoard,
@@ -298,7 +299,10 @@ export function checkPcbComponentsOutOfBoard(
     }
 
     const outsidePolygons = componentPolygons.filter(
-      (polygon) => polygon.area() > 0 && !boardPoly.contains(polygon),
+      (polygon) =>
+        polygon.area() > 0 &&
+        !isBoxClearlyInsideBoard(boardPoly, polygon.box) &&
+        !boardPoly.contains(polygon),
     )
     if (outsidePolygons.length === 0) continue
 
