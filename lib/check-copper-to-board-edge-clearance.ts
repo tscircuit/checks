@@ -1,3 +1,4 @@
+import { isBoxClearlyInsideBoard } from "lib/util/is-box-inside-board"
 import { getReadableNameForElementId } from "lib/util/get-readable-names"
 import { jlcMinTolerances } from "@tscircuit/jlcpcb-manufacturing-specs"
 import type {
@@ -94,6 +95,14 @@ export function checkCopperToBoardEdgeClearance(
     ) {
       continue
     }
+
+    if (
+      isBoxClearlyInsideBoard(
+        boardPolygon,
+        geometry.bounds.extend(requiredClearance),
+      )
+    )
+      continue
 
     const isInside = geometry.shapes.every((shape) =>
       boardPolygon.contains(shape),
