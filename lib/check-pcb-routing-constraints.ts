@@ -1,3 +1,4 @@
+import { measurePairSkew } from "./util/measure-pair-skew"
 import Flatbush from "flatbush"
 import {
   pcb_bus_routing_constraint_error,
@@ -123,7 +124,12 @@ export function checkPcbRoutingConstraints(
   )
 
   for (const bus of buses) {
-    if (!hasSourceBusRoutingConstraints(bus)) continue
+    const constrained = hasSourceBusRoutingConstraints(bus)
+    const orientations =
+      bus.max_length_skew === undefined
+        ? undefined
+        : measurePairSkew(bus, circuit, tracesBySource)
+    if (!constrained && !orientations?.warning) continue
     const members = [...new Set(bus.source_trace_ids)]
     const matchMembers = [
       ...new Set([...members, ...(bus.length_match_source_trace_ids ?? [])]),
@@ -179,7 +185,24 @@ export function checkPcbRoutingConstraints(
         )
       return !missing
     }
+    if (orientations?.warning)
+      reportWarning("route_geometry", orientations.warning)
+    if (!constrained) continue
+    if (orientations && bus.max_length_skew !== undefined) {
+      for (const [i, skew] of orientations.skews.entries()) {
+        if (skew > bus.max_length_skew + EPS)
+          reportError(
+            {
+              routing_rule: "length_skew",
+              actual_length_skew: skew,
+              maximum_length_skew: bus.max_length_skew,
+            },
+            `orientation ${i + 1} planar length skew is ${skew.toFixed(3)} mm`,
+          )
+      }
+    }
     if (
+      (!orientations || matchMembers.length > 2) &&
       bus.max_length_skew !== undefined &&
       complete(matchMembers, "route_geometry")
     ) {

@@ -1,3 +1,4 @@
+import { measurePairSkew } from "./util/measure-pair-skew"
 import { hasSourceBusRoutingConstraints } from "./check-pcb-routing-constraints"
 import { getReadableNameForElementId } from "lib/util/get-readable-names"
 import type {
@@ -39,25 +40,33 @@ export const checkPcbBusLengthSkew = (
       ]
     })
     if (members.length < 2) continue
-    const skew =
+    const orientations = measurePairSkew(
+      bus,
+      circuitJson,
+      tracesBySource,
+    )?.skews
+    const totals =
       Math.max(...members.map((m) => m.length)) -
       Math.min(...members.map((m) => m.length))
-    // Ignore rounding noise at the inclusive boundary.
-    if (skew <= bus.max_length_skew + 1e-9) continue
-    errors.push({
-      type: "pcb_bus_length_skew_error",
-      pcb_bus_length_skew_error_id: `pcb_bus_length_skew_error_${bus.source_bus_id}`,
-      error_type: "pcb_bus_length_skew_error",
-      message: `PCB bus ${getReadableNameForElementId(circuitJson, bus.source_bus_id)} has ${skew.toFixed(2)}mm length skew, exceeding the ${bus.max_length_skew}mm maximum`,
-      source_bus_id: bus.source_bus_id,
-      source_trace_ids: members.map((m) => m.id),
-      pcb_trace_ids: members.flatMap((m) =>
-        m.traces.map((t) => t.pcb_trace_id),
-      ),
-      actual_length_skew: skew,
-      maximum_length_skew: bus.max_length_skew,
-      subcircuit_id: bus.subcircuit_id,
-    })
+    for (const [index, skew] of (orientations ?? [totals]).entries()) {
+      const label = orientations ? ` orientation ${index + 1}` : ""
+      // Ignore rounding noise at the inclusive boundary.
+      if (skew <= bus.max_length_skew + 1e-9) continue
+      errors.push({
+        type: "pcb_bus_length_skew_error",
+        pcb_bus_length_skew_error_id: `pcb_bus_length_skew_error_${bus.source_bus_id}${orientations ? "_" + index : ""}`,
+        error_type: "pcb_bus_length_skew_error",
+        message: `PCB bus ${getReadableNameForElementId(circuitJson, bus.source_bus_id)}${label} has ${skew.toFixed(2)}mm length skew, exceeding the ${bus.max_length_skew}mm maximum`,
+        source_bus_id: bus.source_bus_id,
+        source_trace_ids: members.map((m) => m.id),
+        pcb_trace_ids: members.flatMap((m) =>
+          m.traces.map((t) => t.pcb_trace_id),
+        ),
+        actual_length_skew: skew,
+        maximum_length_skew: bus.max_length_skew,
+        subcircuit_id: bus.subcircuit_id,
+      })
+    }
   }
   return errors
 }
