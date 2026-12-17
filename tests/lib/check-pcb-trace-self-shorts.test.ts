@@ -279,3 +279,26 @@ test("allows local copper overlap across a short stepped bend", () => {
     ),
   ).toEqual([])
 })
+
+test("keeps contact tolerance when rejecting separated segment bounds", () => {
+  for (const [spacing, count] of [
+    [0.2, 1],
+    [0.2 + 0.5e-9, 1],
+    [0.2 + 2e-9, 0],
+  ]) {
+    for (const axis of [0, 1]) {
+      for (const sign of [-1, 1]) {
+        const points = [
+          [0, 0],
+          [4, 0],
+          [4, spacing!],
+          [0, spacing!],
+        ].map(([x, y]) => (axis ? [sign * y!, x!] : [x!, sign * y!]))
+        const json = circuit(points)
+        const before = structuredClone(json)
+        expect(checkPcbTraceSelfShorts(json)).toHaveLength(count!)
+        expect(json).toEqual(before)
+      }
+    }
+  }
+})

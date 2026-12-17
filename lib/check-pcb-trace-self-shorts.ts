@@ -120,6 +120,16 @@ export function checkPcbTraceSelfShorts(
         const b = segments[j]!
         if (a.layer !== b.layer) continue
         const contactDistance = (a.thickness + b.thickness) / 2
+        // Reject separated bounding boxes before the exact contact checks.
+        // Keep their tolerance so tangency and near-boundary contact survive.
+        const margin = contactDistance + 1e-9
+        if (
+          Math.min(b.x1, b.x2) - Math.max(a.x1, a.x2) > margin ||
+          Math.min(a.x1, a.x2) - Math.max(b.x1, b.x2) > margin ||
+          Math.min(b.y1, b.y2) - Math.max(a.y1, a.y2) > margin ||
+          Math.min(a.y1, a.y2) - Math.max(b.y1, b.y2) > margin
+        )
+          continue
         // Neighboring copper naturally overlaps at bends, including bends
         // subdivided into several short segments. Only test nonlocal contact.
         const dot =
