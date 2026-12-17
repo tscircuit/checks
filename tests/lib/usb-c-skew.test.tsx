@@ -13,16 +13,34 @@ async function renderPair() {
         pinLabels={{ pin1: "DP2", pin2: "DM1", pin3: "DP1", pin4: "DM2" }}
         footprint={
           <footprint>
-            {[-0.75, -0.25, 0.25, 0.75].map((y, i) => (
-              <smtpad
-                key={i}
-                shape="rect"
-                width={1}
-                height={0.25}
-                pcbY={y}
-                portHints={["pin" + (i + 1)]}
-              />
-            ))}
+            <smtpad
+              shape="rect"
+              width={1}
+              height={0.25}
+              pcbY={-0.75}
+              portHints={["pin1"]}
+            />
+            <smtpad
+              shape="rect"
+              width={1}
+              height={0.25}
+              pcbY={-0.25}
+              portHints={["pin2"]}
+            />
+            <smtpad
+              shape="rect"
+              width={1}
+              height={0.25}
+              pcbY={0.25}
+              portHints={["pin3"]}
+            />
+            <smtpad
+              shape="rect"
+              width={1}
+              height={0.25}
+              pcbY={0.75}
+              portHints={["pin4"]}
+            />
           </footprint>
         }
       />
@@ -35,18 +53,18 @@ async function renderPair() {
         pcbPaths={[
           [
             "J1.DP2",
-            { x: 0.766, y: 0 },
-            { x: 1.016, y: 0.25 },
-            { x: 1.016, y: 0.75 },
-            { x: 0.766, y: 1 },
+            { x: 0.766, y: -0.75 },
+            { x: 1.016, y: -0.5 },
+            { x: 1.016, y: 0.0 },
+            { x: 0.766, y: 0.25 },
             "J1.DP1",
           ],
           [
             "J1.DP2",
-            { x: 1.186, y: 0 },
-            { x: 1.736, y: 0.55 },
-            { x: 10.226, y: 0.55 },
-            { x: 10.661, y: 0.115 },
+            { x: 1.186, y: -0.75 },
+            { x: 1.736, y: -0.2 },
+            { x: 10.226, y: -0.2 },
+            { x: 10.661, y: -0.635 },
             "U1.pin3",
           ],
         ]}
@@ -59,18 +77,18 @@ async function renderPair() {
         pcbPaths={[
           [
             "J1.DM2",
-            { x: -0.766, y: 0 },
-            { x: -1.016, y: -0.25 },
-            { x: -1.016, y: -0.75 },
-            { x: -0.766, y: -1 },
+            { x: -0.766, y: 0.75 },
+            { x: -1.016, y: 0.5 },
+            { x: -1.016, y: 0.0 },
+            { x: -0.766, y: -0.25 },
             "J1.DM1",
           ],
           [
             "J1.DM2",
-            { x: 1.186, y: 0 },
-            { x: 1.736, y: -0.55 },
-            { x: 10.226, y: -0.55 },
-            { x: 10.661, y: -0.115 },
+            { x: 1.186, y: 0.75 },
+            { x: 1.736, y: 0.2 },
+            { x: 10.226, y: 0.2 },
+            { x: 10.661, y: 0.635 },
             "U1.pin2",
           ],
         ]}
@@ -100,6 +118,8 @@ async function renderPair() {
   expect(traces).toHaveLength(4)
   expect(traces[0]!.trace_length).toBeCloseTo(traces[2]!.trace_length!, 6)
   expect(traces[1]!.trace_length).toBeCloseTo(traces[3]!.trace_length!, 6)
+  expect(traces[0]!.route[1]).toMatchObject({ x: -5.06, y: -0.75 })
+  expect(traces[1]!.route[1]).toMatchObject({ x: -4.64, y: -0.75 })
   return json
 }
 
