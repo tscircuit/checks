@@ -3,28 +3,10 @@ import {
   type SourceComponentMisconfiguredError,
   type SourcePort,
   source_component_misconfigured_error,
-  voltage,
 } from "circuit-json"
 import { getSourcePortConnectivityMapFromCircuitJson } from "circuit-json-to-connectivity-map"
+import { parseScalarVoltage } from "./parse-scalar-voltage"
 import { getReadableNameForSourcePort } from "./util/get-readable-names"
-
-/** Only compare documented scalar voltages; legacy ranges/prose are not scalars. */
-const parseScalarVoltage = (value: unknown): number | undefined => {
-  if (value === undefined) return undefined
-  if (
-    typeof value === "string" &&
-    !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?\s*(?:[pnumkKMGTµμ]?V)?$/i.test(
-      value.trim(),
-    )
-  )
-    return undefined
-  try {
-    const volts = voltage.parse(value)
-    return Number.isFinite(volts) ? volts : undefined
-  } catch {
-    return undefined
-  }
-}
 
 /** Compare explicit supply and required voltages on connected source pins.
  * Source connectivity includes traces, net IDs and internal pin connections,
@@ -44,7 +26,7 @@ export function checkSourcePinVoltageCompatibility(
   >()
   for (const sourcePort of sourcePorts) {
     const volts = parseScalarVoltage(sourcePort.provides_voltage)
-    if (volts === undefined) continue
+    if (volts === null) continue
     const net = connectivity.getNetConnectedToId(sourcePort.source_port_id)
     if (net === undefined) continue
     const supplies = suppliesByNet.get(net) ?? []
@@ -55,7 +37,7 @@ export function checkSourcePinVoltageCompatibility(
   const errors: SourceComponentMisconfiguredError[] = []
   for (const consumerPort of sourcePorts) {
     const requiredVolts = parseScalarVoltage(consumerPort.requires_voltage)
-    if (requiredVolts === undefined) continue
+    if (requiredVolts === null) continue
     const net = connectivity.getNetConnectedToId(consumerPort.source_port_id)
     if (net === undefined) continue
     for (const supply of suppliesByNet.get(net) ?? []) {
