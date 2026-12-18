@@ -73,3 +73,5 @@ export {
   checkPcbBoardSupport,
   type PcbBoardSupportError,
 } from "./lib/check-pcb-board-support"
+
+export { checkSourceDecouplingCapacitors } from "./lib/check-source-decoupling-capacitors"

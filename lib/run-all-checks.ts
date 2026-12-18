@@ -1,3 +1,4 @@
+import { checkSourceDecouplingCapacitors } from "./check-source-decoupling-capacitors"
 import { checkPcbBoardSupport } from "./check-pcb-board-support"
 import { checkPcbTraceStyle } from "./check-pcb-trace-style"
 import { checkPcbRoutingConstraints } from "./check-pcb-routing-constraints"
@@ -89,6 +90,7 @@ export async function runAllPlacementChecks(
 export async function runAllNetlistChecks(circuitJson: AnyCircuitElement[]) {
   return [
     ...checkPinMustBeConnected(circuitJson),
+    ...checkSourceDecouplingCapacitors(circuitJson),
     ...checkSourcePinVoltageCompatibility(circuitJson),
     ...checkSameNameNetsAreConnected(circuitJson),
     ...checkTwoTerminalSwitchContactsOnDifferentNets(circuitJson),
