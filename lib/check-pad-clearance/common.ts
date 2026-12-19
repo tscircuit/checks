@@ -313,21 +313,38 @@ export const getTraceSegments = (
     for (let i = 0; i < pcbTrace.route.length - 1; i++) {
       const p1 = pcbTrace.route[i]
       const p2 = pcbTrace.route[i + 1]
-      if (p1.route_type !== "wire") continue
-      if (p2.route_type !== "wire") continue
-      if (p1.layer !== p2.layer) continue
+      if (
+        (p1.route_type !== "wire" && p1.route_type !== "via") ||
+        (p2.route_type !== "wire" && p2.route_type !== "via")
+      )
+        continue
+      const wire = p1.route_type === "wire" ? p1 : p2
+      if (wire.route_type !== "wire") continue
+      if (
+        p1.route_type === "wire" &&
+        p2.route_type === "wire" &&
+        p1.layer !== p2.layer
+      )
+        continue
+      if (
+        (p1.route_type === "via" || p2.route_type === "via") &&
+        p1.x === p2.x &&
+        p1.y === p2.y
+      )
+        continue
 
       segments.push({
         type: "pcb_trace_segment",
         pcb_trace_id: pcbTrace.pcb_trace_id,
         _pcbTrace: pcbTrace as PcbTrace,
-        thickness:
-          "width" in p1
-            ? p1.width
-            : "width" in p2
-              ? p2.width
-              : DEFAULT_TRACE_THICKNESS!,
-        layer: p1.layer,
+        // A wire owns the outgoing segment; the next wire can start a wider
+        // segment without widening this one. Keep this segment's taper bounds.
+        thickness: Math.max(
+          wire.width ?? DEFAULT_TRACE_THICKNESS!,
+          wire.start_width ?? 0,
+          wire.end_width ?? 0,
+        ),
+        layer: wire.layer,
         x1: p1.x,
         y1: p1.y,
         x2: p2.x,
