@@ -6,16 +6,49 @@ import type {
 } from "circuit-json"
 
 type Point = { x: number; y: number }
-export interface RouteSegment {
+interface RouteWidth {
+  /** Upper bound for spatial indexing only when a profile is present. */
+  width: number
+  profile?: { start: number; end: number; quadratic: boolean }
+}
+
+export interface RouteSegment extends RouteWidth {
   a: Point
   b: Point
   layer: string
-  width: number
 }
 export interface RouteMeasurement {
   length: number
   manhattan: number
   segments: RouteSegment[]
+}
+
+type RoutePoint = PcbTrace["route"][number]
+
+/** Width belongs to the outgoing wire. Explicit tapers take precedence
+ * over interpolated route vertices. A pad/via exit takes the next wire's
+ * starting width, never the pad diameter or the wire's outgoing taper. */
+export function getRouteWidth(
+  trace: PcbTrace,
+  p: RoutePoint,
+  q: RoutePoint,
+): RouteWidth {
+  if (p.route_type !== "wire")
+    return { width: q.route_type === "wire" ? q.width : 0 }
+  const end =
+    p.end_width ??
+    (trace.route_thickness_mode === "interpolated" && q.route_type === "wire"
+      ? q.width
+      : p.width)
+  if (p.width === end) return { width: p.width }
+  return {
+    width: Math.max(p.width, end),
+    profile: {
+      start: p.width,
+      end,
+      quadratic: p.width_interpolation_mode === "quadratic",
+    },
+  }
 }
 
 /** Board-world XY millimetres; +X right, +Y up. Measures planar copper from
@@ -43,7 +76,14 @@ export function measureRoute(
   const key = (p: Point, layer: string) =>
     `${p.x.toFixed(6)},${p.y.toFixed(6)},${layer}`
   let valid = true
-  const add = (a: Point, al: string, b: Point, bl: string, width: number) => {
+  const add = (
+    a: Point,
+    al: string,
+    b: Point,
+    bl: string,
+    widths: RouteWidth,
+  ) => {
+    const { width } = widths
     if (![a.x, a.y, b.x, b.y, width].every(Number.isFinite)) {
       valid = false
       return
@@ -66,7 +106,7 @@ export function measureRoute(
     }
     if (al === bl) {
       if (width <= 0) valid = false
-      segments.push({ a, b, layer: al, width })
+      segments.push({ a, b, layer: al, ...widths })
     } else if (Math.hypot(a.x - b.x, a.y - b.y) > 1e-6) valid = false
   }
   for (const trace of traces) {
@@ -76,7 +116,8 @@ export function measureRoute(
       if (p.route_type === "through_pad" || q?.route_type === "through_pad")
         return
       if (p.route_type === "wire" && p.width_interpolation_mode) return
-      if (p.route_type === "via") add(p, p.from_layer, p, p.to_layer, 0)
+      if (p.route_type === "via")
+        add(p, p.from_layer, p, p.to_layer, { width: 0 })
       if (!q) continue
       const pl = p.route_type === "wire" ? p.layer : p.to_layer
       const ql = q.route_type === "wire" ? q.layer : q.from_layer
@@ -84,13 +125,7 @@ export function measureRoute(
         valid = false
         continue
       }
-      const width =
-        p.route_type === "wire"
-          ? Math.max(p.width, p.end_width ?? p.width)
-          : q.route_type === "wire"
-            ? q.width
-            : 0
-      add(p, pl, q, ql, width)
+      add(p, pl, q, ql, getRouteWidth(trace, p, q))
     }
   }
   // Separate PCB via records can join fragments produced by fanout phases.
@@ -104,7 +139,7 @@ export function measureRoute(
       const a = key(via, present[0]!),
         b = key(via, present[1]!)
       if (!edges.has([a, b].sort().join("|")))
-        add(via, present[0]!, via, present[1]!, 0)
+        add(via, present[0]!, via, present[1]!, { width: 0 })
     }
   }
   if (
