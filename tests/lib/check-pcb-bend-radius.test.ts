@@ -46,7 +46,9 @@ test("checkPcbBendRadius flags bends tighter than IPC-2223 layer-count minimums"
   const placementErrors = await runAllPlacementChecks(twoLayerTooTight)
   expect(
     placementErrors.some(
-      (error) => error.pcb_placement_error_id === "bend_radius_pcb_bend_1",
+      (error) =>
+        error.type === "pcb_placement_error" &&
+        error.pcb_placement_error_id === "bend_radius_pcb_bend_1",
     ),
   ).toBe(true)
 
