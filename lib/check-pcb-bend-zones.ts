@@ -334,3 +334,55 @@ export function checkPcbBendZoneTraces(
   }
   return errors
 }
+
+/** Calculate minimum bend radius based on IPC-2223 guidelines
+ * - 1 layer: 6 x thickness minimum
+ * - 2 layers: 10 x thickness minimum
+ * - multilayer: 20 x thickness minimum
+ * - repeated bends (hinge): 100 x thickness minimum (not currently tracked)
+ */
+function getBendRadiusMultiplier(numLayers: number, isRepeated: boolean): number {
+  if (isRepeated) return 100
+  if (numLayers === 1) return 6
+  if (numLayers === 2) return 10
+  return 20 // multilayer
+}
+
+/** Check if bend radius is at least the minimum allowed by IPC-2223
+ * based on board thickness and layer count
+ */
+export function checkPcbBendRadius(
+  circuitJson: AnyCircuitElement[],
+): PcbPlacementError[] {
+  const bends = circuitJson.filter((element): element is PcbBend => element.type === "pcb_bend")
+  if (bends.length === 0) return []
+
+  const boards = new Map(
+    circuitJson
+      .filter((element): element is PcbBoard => element.type === "pcb_board")
+      .map((board) => [board.pcb_board_id, board]),
+  )
+
+  const errors: PcbPlacementError[] = []
+
+  for (const bend of bends) {
+    const board = boards.get(bend.pcb_board_id)
+    if (!board) continue
+
+    const thickness = board.thickness ?? 0.1
+    const numLayers = board.num_layers ?? 2
+    const minRadius = thickness * getBendRadiusMultiplier(numLayers, false)
+
+    if (bend.bend_radius < minRadius - GEOMETRY_EPSILON) {
+      errors.push({
+        type: "pcb_placement_error",
+        pcb_placement_error_id: `bend_radius_${bend.pcb_bend_id}`,
+        error_type: "pcb_placement_error",
+        message: `Bend radius ${bend.bend_radius} mm is below the minimum ${minRadius} mm for a ${numLayers}-layer ${thickness} mm flex board (IPC-2223)`,
+        subcircuit_id: bend.subcircuit_id,
+      })
+    }
+  }
+
+  return errors
+}
