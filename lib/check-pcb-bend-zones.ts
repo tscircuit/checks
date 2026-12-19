@@ -23,6 +23,65 @@ import { getPads, getPadToPadGap } from "./check-pad-clearance/common"
 
 const GEOMETRY_EPSILON = 1e-9
 
+function getMinBendRadiusMultiplier(numLayers: number): number {
+  if (numLayers <= 1) return 6
+  if (numLayers === 2) return 10
+  return 20
+}
+
+function formatMm(value: number): string {
+  return Number(value.toFixed(4)).toString()
+}
+
+/** Check each PCB bend radius against simplified IPC-2223 static flex
+ * minimums derived from the owning board's thickness and copper layer count:
+ *   1 layer: 6 x thickness
+ *   2 layers: 10 x thickness
+ *   3+ layers (multilayer): 20 x thickness
+ * All dimensions are in mm. */
+export function checkPcbBendRadius(
+  circuitJson: AnyCircuitElement[],
+): PcbPlacementError[] {
+  const boards = new Map(
+    circuitJson
+      .filter((element): element is PcbBoard => element.type === "pcb_board")
+      .map((board) => [board.pcb_board_id, board]),
+  )
+  const errors: PcbPlacementError[] = []
+  for (const bend of circuitJson) {
+    if (bend.type !== "pcb_bend") continue
+    const board = boards.get(bend.pcb_board_id)
+    if (!board) continue
+    if (
+      typeof board.thickness !== "number" ||
+      !Number.isFinite(board.thickness) ||
+      board.thickness <= 0 ||
+      typeof board.num_layers !== "number" ||
+      !Number.isFinite(board.num_layers) ||
+      !Number.isFinite(bend.bend_radius)
+    )
+      continue
+    const multiplier = getMinBendRadiusMultiplier(board.num_layers)
+    const minRadius = multiplier * board.thickness
+    if (bend.bend_radius + GEOMETRY_EPSILON >= minRadius) continue
+    const layerLabel =
+      board.num_layers <= 1
+        ? "1-layer"
+        : board.num_layers === 2
+          ? "2-layer"
+          : `${board.num_layers}-layer`
+    const boardType = board.material === "flex" ? "flex board" : "board"
+    errors.push({
+      type: "pcb_placement_error",
+      pcb_placement_error_id: `bend_radius_${bend.pcb_bend_id}`,
+      error_type: "pcb_placement_error",
+      message: `${getReadableNameForElementId(circuitJson, bend.pcb_bend_id)} radius ${formatMm(bend.bend_radius)} mm is below the ${formatMm(minRadius)} mm minimum (${multiplier}x thickness) for a ${layerLabel} ${formatMm(board.thickness)} mm ${boardType}`,
+      subcircuit_id: bend.subcircuit_id,
+    })
+  }
+  return errors
+}
+
 function getBendZones(circuitJson: AnyCircuitElement[]) {
   const boards = new Map(
     circuitJson
