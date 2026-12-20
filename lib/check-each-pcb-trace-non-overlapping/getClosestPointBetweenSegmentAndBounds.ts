@@ -35,17 +35,43 @@ export const getClosestPointBetweenSegmentAndBounds = (
   const dy = p2.y - p1.y
 
   // Calculate parameter values for intersection with each boundary
-  const tMinX = dx !== 0 ? (minX - p1.x) / dx : Number.NEGATIVE_INFINITY
-  const tMaxX = dx !== 0 ? (maxX - p1.x) / dx : Number.POSITIVE_INFINITY
-  const tMinY = dy !== 0 ? (minY - p1.y) / dy : Number.NEGATIVE_INFINITY
-  const tMaxY = dy !== 0 ? (maxY - p1.y) / dy : Number.POSITIVE_INFINITY
+  const tMinX =
+    dx !== 0
+      ? (minX - p1.x) / dx
+      : p1.x >= minX && p1.x <= maxX
+        ? Number.NEGATIVE_INFINITY
+        : Number.POSITIVE_INFINITY
+  const tMaxX =
+    dx !== 0
+      ? (maxX - p1.x) / dx
+      : p1.x >= minX && p1.x <= maxX
+        ? Number.POSITIVE_INFINITY
+        : Number.NEGATIVE_INFINITY
+  const tMinY =
+    dy !== 0
+      ? (minY - p1.y) / dy
+      : p1.y >= minY && p1.y <= maxY
+        ? Number.NEGATIVE_INFINITY
+        : Number.POSITIVE_INFINITY
+  const tMaxY =
+    dy !== 0
+      ? (maxY - p1.y) / dy
+      : p1.y >= minY && p1.y <= maxY
+        ? Number.POSITIVE_INFINITY
+        : Number.NEGATIVE_INFINITY
 
   // Find the entering and exiting parameters
   const tEnter = Math.max(Math.min(tMinX, tMaxX), Math.min(tMinY, tMaxY))
   const tExit = Math.min(Math.max(tMinX, tMaxX), Math.max(tMinY, tMaxY))
 
-  // Check if segment intersects the bounds
-  if (tEnter <= tExit && tExit >= 0 && tEnter <= 1) {
+  // Check if segment intersects the bounds (guarding empty parallel slabs)
+  if (
+    (dx !== 0 || (p1.x >= minX && p1.x <= maxX)) &&
+    (dy !== 0 || (p1.y >= minY && p1.y <= maxY)) &&
+    tEnter <= tExit &&
+    tExit >= 0 &&
+    tEnter <= 1
+  ) {
     // Segment intersects bounds, clamp parameter to segment
     const t = Math.max(0, Math.min(1, tEnter))
     return {

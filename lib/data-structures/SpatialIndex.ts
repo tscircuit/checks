@@ -32,7 +32,11 @@ export class SpatialObjectIndex<T> {
     this.objectsById = new Map()
     this.getBounds = getBounds
     this.getId = getId ?? (() => this._getNextId())
-    this.CELL_SIZE = CELL_SIZE ?? this.CELL_SIZE
+    const cellSize = CELL_SIZE ?? this.CELL_SIZE
+    if (!Number.isFinite(cellSize) || cellSize <= 0) {
+      throw new RangeError("CELL_SIZE must be a positive finite number")
+    }
+    this.CELL_SIZE = cellSize
 
     for (const obj of objects) {
       this.addObject(obj)
@@ -47,6 +51,9 @@ export class SpatialObjectIndex<T> {
   addObject(obj: T): void {
     const bounds = this.getBounds(obj)
     const spatialIndexId = this.getId(obj)
+    if (this.objectsById.has(spatialIndexId)) {
+      this.removeObject(spatialIndexId)
+    }
     const objWithId = { ...obj, spatialIndexId } as T & {
       spatialIndexId: string
     }
