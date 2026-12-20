@@ -2,7 +2,11 @@ import { expect, test } from "bun:test"
 import type { AnyCircuitElement, PcbBend, PcbBoard } from "circuit-json"
 
 // Simplified fixtures inline for testing
-const createBoard = (id: string, thickness: number, numLayers: number): PcbBoard => ({
+const createBoard = (
+  id: string,
+  thickness: number,
+  numLayers: number,
+): PcbBoard => ({
   type: "pcb_board",
   pcb_board_id: id,
   center: { x: 0, y: 0 },
@@ -13,7 +17,12 @@ const createBoard = (id: string, thickness: number, numLayers: number): PcbBoard
   material: "flex",
 })
 
-const createBend = (id: string, boardId: string, radius: number, angle = 90): PcbBend => ({
+const createBend = (
+  id: string,
+  boardId: string,
+  radius: number,
+  angle = 90,
+): PcbBend => ({
   type: "pcb_bend",
   pcb_bend_id: id,
   pcb_board_id: boardId,

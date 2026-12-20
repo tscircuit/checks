@@ -341,7 +341,10 @@ export function checkPcbBendZoneTraces(
  * - multilayer: 20 x thickness minimum
  * - repeated bends (hinge): 100 x thickness minimum (not currently tracked)
  */
-function getBendRadiusMultiplier(numLayers: number, isRepeated: boolean): number {
+function getBendRadiusMultiplier(
+  numLayers: number,
+  isRepeated: boolean,
+): number {
   if (isRepeated) return 100
   if (numLayers === 1) return 6
   if (numLayers === 2) return 10
@@ -354,7 +357,9 @@ function getBendRadiusMultiplier(numLayers: number, isRepeated: boolean): number
 export function checkPcbBendRadius(
   circuitJson: AnyCircuitElement[],
 ): PcbPlacementError[] {
-  const bends = circuitJson.filter((element): element is PcbBend => element.type === "pcb_bend")
+  const bends = circuitJson.filter(
+    (element): element is PcbBend => element.type === "pcb_bend",
+  )
   if (bends.length === 0) return []
 
   const boards = new Map(
@@ -371,7 +376,10 @@ export function checkPcbBendRadius(
 
     const thickness = board.thickness ?? 0.1
     const numLayers = board.num_layers ?? 2
-    const minRadius = thickness * getBendRadiusMultiplier(numLayers, false)
+    // Round to avoid floating point noise in the reported minimum radius.
+    const minRadius = Number(
+      (thickness * getBendRadiusMultiplier(numLayers, false)).toFixed(6),
+    )
 
     if (bend.bend_radius < minRadius - GEOMETRY_EPSILON) {
       errors.push({
