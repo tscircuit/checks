@@ -1,0 +1,250 @@
+import { expect, test } from "bun:test"
+import type { AnyCircuitElement } from "circuit-json"
+import { checkPowerInrush, runAllNetlistChecks } from "../../index"
+import type { Startup } from "../../lib/check-power-inrush/evaluate"
+
+const pd = { voltage: 9, available_current: 3 }
+function fixture(startup?: Startup) {
+  const json: AnyCircuitElement[] = []
+  function net(name: string, profile?: Startup) {
+    json.push({
+      type: "source_net",
+      source_net_id: "source_net_" + name,
+      name,
+      member_source_group_ids: [],
+      is_ground: name === "GND",
+      ...(profile && { startup: profile }),
+    })
+  }
+  net("GND")
+  net("PD_LOAD", startup)
+  for (const name of ["VMOTOR", "ENABLE", "CL", "RAMP"]) net(name)
+  function add(
+    name: string,
+    pins: Record<number, string>,
+    fields: Record<string, unknown>,
+  ) {
+    const id = "source_component_" + name
+    json.push({
+      type: "source_component",
+      source_component_id: id,
+      name,
+      ...fields,
+    } as AnyCircuitElement)
+    for (const [no, rail] of Object.entries(pins)) {
+      const port = "source_port_" + name + "_" + no
+      json.push({
+        type: "source_port",
+        source_port_id: port,
+        source_component_id: id,
+        pin_number: Number(no),
+        name: "pin" + no,
+      })
+      json.push({
+        type: "source_trace",
+        source_trace_id: "trace_" + port,
+        connected_source_port_ids: [port],
+        connected_source_net_ids: ["source_net_" + rail],
+      })
+    }
+  }
+  function cap(
+    name: string,
+    uF: number,
+    rail = "VMOTOR",
+    ground = "GND",
+    dnp = false,
+  ) {
+    add(
+      name,
+      { 1: rail, 2: ground },
+      { ftype: "simple_capacitor", capacitance: uF * 1e-6, do_not_place: dnp },
+    )
+  }
+  function switchOn(mpn = "TPS1H100AQPWPRQ1", pin10 = "PD_LOAD") {
+    add(
+      "U11",
+      {
+        2: "GND",
+        3: "ENABLE",
+        5: "VMOTOR",
+        6: "VMOTOR",
+        7: "VMOTOR",
+        8: "PD_LOAD",
+        9: "PD_LOAD",
+        10: pin10,
+        13: "CL",
+      },
+      { ftype: "simple_chip", manufacturer_part_number: mpn },
+    )
+    add(
+      "R142",
+      { 1: "CL", 2: "GND" },
+      { ftype: "simple_resistor", resistance: 680 },
+    )
+  }
+  function rampOn(pgth = "GND") {
+    add(
+      "U11",
+      {
+        1: "PD_LOAD",
+        2: "PD_LOAD",
+        8: "GND",
+        9: "RAMP",
+        12: "ENABLE",
+        15: pgth,
+        17: "VMOTOR",
+        18: "VMOTOR",
+      },
+      { ftype: "simple_chip", manufacturer_part_number: "TPS26630RGER" },
+    )
+    cap("C142", 0.1, "RAMP")
+  }
+  return { json, add, net, cap, switchOn, rampOn }
+}
+
+function motor(startup?: Startup) {
+  const f = fixture(startup)
+  f.switchOn()
+  for (const n of [93, 94, 95, 96]) f.cap("C" + n, 150)
+  for (const n of [90, 91, 92]) f.cap("C" + n, 1)
+  f.cap("C70", 0.1)
+  f.cap("C71", 10)
+  return f
+}
+
+test("the normal netlist pass catches the BLDC switch without a source profile", async () => {
+  const { json, cap } = motor()
+  cap("C100", 1000, "VMOTOR", "GND", true)
+  cap("C101", 1000, "VMOTOR", "ENABLE")
+  const original = structuredClone(json)
+  const results = (await runAllNetlistChecks(json)).filter(
+    (d) => d.type === "source_power_inrush_hint",
+  )
+  expect(results).toHaveLength(1)
+  expect(results[0].message).toContain(
+    "VMOTOR has 613.1 µF behind U11. R142 sets a nominal 3.63 A",
+  )
+  expect(results[0].message).toContain("PD_LOAD")
+  const path = results[0].paths[0]
+  expect(path.capacitor_source_component_ids).toHaveLength(9)
+  expect(path.available_current).toBeUndefined()
+  expect(path.estimated_charging_current).toBeUndefined()
+  expect(json).toEqual(original)
+})
+
+test("a nominal switch limit is distinguished from actual charging current", () => {
+  const { json } = motor({ ...pd, max_slew_rate: 1 })
+  const [warning] = checkPowerInrush(json)
+  expect(warning.type).toBe("source_power_inrush_warning")
+  expect(warning.message).toContain("can allow")
+  expect(warning.message).toContain("1.84 ms")
+  expect(warning.paths[0].nominal_current_limit).toBeCloseTo(3.626)
+  expect(warning.paths[0].estimated_charging_current).toBeUndefined()
+})
+
+test("no names or internal IDs are needed for recognition", () => {
+  const { json } = motor()
+  for (const e of json) {
+    if (e.type === "source_net") e.name = e.source_net_id
+    if (e.type === "source_component") e.name = ""
+  }
+  const [hint] = checkPowerInrush(json)
+  expect(hint.message).toContain("unnamed rail")
+  expect(hint.message).toContain("unnamed resistor")
+  expect(hint.message).not.toMatch(/source_|VMOTOR|U11|R142/)
+})
+
+test("parallel CL parts prevent inference of a nominal limit", () => {
+  const { json, add } = motor(pd)
+  add(
+    "R2",
+    { 1: "CL", 2: "GND" },
+    { ftype: "simple_resistor", resistance: 500 },
+  )
+  const [hint] = checkPowerInrush(json)
+  expect(hint.type).toBe("source_power_inrush_hint")
+  expect(hint.paths[0].nominal_current_limit).toBeUndefined()
+})
+test("unsupported and conflicting pin maps do not create paths", () => {
+  for (const [mpn, pin] of [
+    ["TPS1H100AQPWPRQ1", "ENABLE"],
+    ["UNKNOWN", "PD_LOAD"],
+  ]) {
+    const f = fixture()
+    f.switchOn(mpn, pin)
+    f.cap("C1", 2000)
+    expect(checkPowerInrush(f.json)).toEqual([])
+  }
+})
+test("filter unpopulated passives from earlier PCB exports", () => {
+  const { json } = motor()
+  for (const n of [93, 94, 95, 96])
+    json.push({
+      type: "pcb_component",
+      source_component_id: "source_component_C" + n,
+      do_not_place: true,
+    } as AnyCircuitElement)
+  expect(checkPowerInrush(json)).toEqual([])
+})
+test("group independent ports on one supply without adding their banks", () => {
+  const { add, cap, json, net } = fixture()
+  for (const n of [1, 2, 3, 4]) {
+    net("OUT" + n)
+    add(
+      "U" + n,
+      { 1: "PD_LOAD", 2: "GND", 3: "ENABLE", 6: "OUT" + n },
+      { ftype: "simple_chip", manufacturer_part_number: "TPS2552DBVR" },
+    )
+    cap("C" + n, 220.1, "OUT" + n)
+  }
+  const results = checkPowerInrush(json)
+  expect(results).toHaveLength(1)
+  expect(results[0].paths).toHaveLength(4)
+  expect(results[0].paths[0].capacitance).toBeCloseTo(0.0002201, 9)
+})
+test("controlled startup uses the ramp only with fast recovery disabled", () => {
+  const run = (budget: number, pgth = "GND") => {
+    const { rampOn, cap, json } = fixture({ ...pd, available_current: budget })
+    rampOn(pgth)
+    cap("C1", 613.1)
+    return checkPowerInrush(json)
+  }
+  expect(run(3)).toEqual([])
+  expect(run(0.8)[0].type).toBe("source_power_inrush_warning")
+  expect(run(0.8)[0].paths[0].estimated_charging_current).toBeCloseTo(0.851, 3)
+  expect(run(0.8, "ENABLE")[0].type).toBe("source_power_inrush_hint")
+})
+test("100 µF and 1 ms apply only when evidence is incomplete", () => {
+  function result(uF: number, startup?: Startup) {
+    const { switchOn, cap, json } = fixture(startup)
+    switchOn()
+    cap("C1", uF)
+    return checkPowerInrush(json)[0]?.type
+  }
+  expect(result(99)).toBeUndefined()
+  expect(result(100)).toBe("source_power_inrush_hint")
+  expect(result(299, { ...pd, voltage: 10 })).toBeUndefined()
+  expect(result(300, { ...pd, voltage: 10 })).toBe(
+    "source_power_inrush_warning",
+  )
+  expect(result(1, { ...pd, available_current: 0 })).toBe(
+    "source_power_inrush_warning",
+  )
+})
+test("an explicit local slew or unbypassed precharge also checks small direct banks", () => {
+  function run(limits: Partial<Startup>) {
+    const { json, cap } = fixture({ ...pd, ...limits })
+    cap("C1", 10, "PD_LOAD")
+    return checkPowerInrush(json)
+  }
+  expect(run({ max_slew_rate: 400000 })[0].type).toBe(
+    "source_power_inrush_warning",
+  )
+  expect(
+    run({ min_precharge_resistance: 1 })[0].paths[0].estimated_charging_current,
+  ).toBe(9)
+  expect(run({ max_slew_rate: 400000, min_precharge_resistance: 10 })).toEqual(
+    [],
+  )
+})

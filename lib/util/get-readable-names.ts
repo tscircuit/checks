@@ -14,7 +14,7 @@ import {
 const CIRCUIT_JSON_ID_PATTERN =
   /\b(?:pcb|source|schematic|subcircuit)_[a-z0-9_]+\b/i
 
-const sanitizeReadableName = (
+export const sanitizeReadableName = (
   candidate: string | null | undefined,
   id: string,
   fallbackLabel: string,
