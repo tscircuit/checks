@@ -6,7 +6,6 @@ import {
 import { checkPcbTraceSelfShorts } from "../check-pcb-trace-self-shorts"
 import { cju } from "@tscircuit/circuit-json-util"
 import { getPrimaryId } from "@tscircuit/circuit-json-util"
-import { segmentToBoundsMinDistance } from "@tscircuit/math-utils"
 import { segmentToSegmentMinDistance } from "@tscircuit/math-utils"
 import type {
   AnyCircuitElement,
@@ -37,7 +36,6 @@ import {
   getPcbBoard,
 } from "lib/drc-defaults"
 import { getLayersOfPcbElement } from "../util/getLayersOfPcbElement"
-import { getClosestPointBetweenSegmentAndBounds } from "./getClosestPointBetweenSegmentAndBounds"
 import { getClosestPointBetweenSegments } from "./getClosestPointBetweenSegments"
 import {
   type Collidable,
@@ -329,28 +327,11 @@ export function checkEachPcbTraceNonOverlapping(
         continue
       }
 
-      const circleClearance =
-        obj.shape === "circle"
-          ? getTraceObstacleClearance(segmentA, obj)
-          : undefined
-      const gap =
-        circleClearance?.gap ??
-        segmentToBoundsMinDistance(
-          { x: segmentA.x1, y: segmentA.y1 },
-          { x: segmentA.x2, y: segmentA.y2 },
-          getCollidableBounds(obj),
-        ) -
-          segmentA.thickness / 2
+      const { gap, center } = getTraceObstacleClearance(segmentA, obj)
       if (gap + EPSILON < requiredMargin) {
         const pcb_trace_error_id = `overlap_${segmentA.pcb_trace_id}_${primaryObjId}`
         if (errorIds.has(pcb_trace_error_id)) continue
         errorIds.add(pcb_trace_error_id)
-        const center =
-          circleClearance?.center ??
-          getClosestPointBetweenSegmentAndBounds(
-            segmentA,
-            getCollidableBounds(obj),
-          )
         if (obj.warning_only) {
           errors.push({
             type: "pcb_keepout_overlap_warning",
