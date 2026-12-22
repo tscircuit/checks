@@ -20,18 +20,14 @@ type Part = SourceComponentBase & {
   resistance?: number
 }
 type Rail = SourceNet & ChargingLimits
-type Finding = {
+type InrushWarning = {
+  type: "source_power_inrush_warning"
+  warning_type: "source_power_inrush_warning"
+  source_power_inrush_warning_id: string
   message: string
   paths: ChargingPath[]
   subcircuit_id?: string
-} & (
-  | { type: "source_power_inrush_hint"; source_power_inrush_hint_id: string }
-  | {
-      type: "source_power_inrush_warning"
-      warning_type: "source_power_inrush_warning"
-      source_power_inrush_warning_id: string
-    }
-)
+}
 function append<T>(map: Map<string, T[]>, key: string, value: T) {
   const group = map.get(key)
   if (group) group.push(value)
@@ -66,7 +62,9 @@ function getRail(aliases: Rail[] = []) {
 }
 
 /** Screen independent charging events using source connectivity only. */
-export function checkPowerInrush(circuitJson: AnyCircuitElement[]): Finding[] {
+export function checkPowerInrush(
+  circuitJson: AnyCircuitElement[],
+): InrushWarning[] {
   if (
     !circuitJson.some(
       (e) => e.type === "source_component" && e.ftype === "simple_capacitor",
@@ -138,8 +136,8 @@ export function checkPowerInrush(circuitJson: AnyCircuitElement[]): Finding[] {
     if (pair?.length === 1 && pair[0].ground === ground) return pair[0].part
   }
 
-  const found: Finding[] = []
-  const grouped = new Map<string, Finding>()
+  const warnings: InrushWarning[] = []
+  const missingLimitsBySupply = new Map<string, InrushWarning>()
   function assess(
     input: string,
     output: string,
@@ -197,6 +195,20 @@ export function checkPowerInrush(circuitJson: AnyCircuitElement[]): Finding[] {
     const local = to?.max_charging_current !== undefined
     const source = railName(local ? to : (from ?? to))
     const budgetNet = local ? output : input
+    // Ask once per supply, keeping independently enabled banks separate.
+    if (reason === "missing_budget") {
+      const existing = missingLimitsBySupply.get(budgetNet)
+      if (existing) {
+        existing.paths.push(path)
+        existing.message =
+          existing.paths.length +
+          " independent capacitor banks on " +
+          source +
+          ". " +
+          requestChargingLimits(existing.paths, source)
+        return
+      }
+    }
     let message = describePath(
       path,
       reason,
@@ -215,39 +227,17 @@ export function checkPowerInrush(circuitJson: AnyCircuitElement[]): Finding[] {
       sw?.source_component_id ??
       to?.source_net_id ??
       caps[0].part.source_component_id
-    const subcircuit_id = sw?.subcircuit_id ?? to?.subcircuit_id
-    if (reason === "missing_budget" || reason === "missing_model") {
-      const request =
-        reason === "missing_budget" ? grouped.get(budgetNet) : undefined
-      if (request) {
-        request.paths.push(path)
-        request.message =
-          request.paths.length +
-          " independent capacitor banks on " +
-          source +
-          ". " +
-          requestChargingLimits(request.paths, source)
-        return
-      }
-      const hint: Finding = {
-        type: "source_power_inrush_hint",
-        source_power_inrush_hint_id: "source_power_inrush_hint_" + id,
-        message,
-        paths: [path],
-        subcircuit_id,
-      }
-      if (reason === "missing_budget") grouped.set(budgetNet, hint)
-      found.push(hint)
-    } else {
-      found.push({
-        type: "source_power_inrush_warning",
-        warning_type: "source_power_inrush_warning",
-        source_power_inrush_warning_id: "source_power_inrush_warning_" + id,
-        message,
-        paths: [path],
-        subcircuit_id,
-      })
+    const warning: InrushWarning = {
+      type: "source_power_inrush_warning",
+      warning_type: "source_power_inrush_warning",
+      source_power_inrush_warning_id: "source_power_inrush_warning_" + id,
+      message,
+      paths: [path],
+      subcircuit_id: sw?.subcircuit_id ?? to?.subcircuit_id,
     }
+    if (reason === "missing_budget")
+      missingLimitsBySupply.set(budgetNet, warning)
+    warnings.push(warning)
   }
 
   const switched = new Set<string>()
@@ -279,5 +269,5 @@ export function checkPowerInrush(circuitJson: AnyCircuitElement[]): Finding[] {
     )
       assess(rail, rail)
   }
-  return found
+  return warnings
 }

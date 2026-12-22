@@ -62,11 +62,11 @@ export function requestChargingLimits(paths: ChargingPath[], source: string) {
   if (paths.some((p) => p.max_charging_current === undefined))
     missing.push("maxChargingCurrent")
   return (
-    "Check inrush at switch-on. Set " +
+    "High inrush current may occur at switch-on. Set " +
     missing.join(" and ") +
     " on " +
     source +
-    "."
+    " to check the charging budget."
   )
 }
 
@@ -108,6 +108,7 @@ export function describePath(
     return (
       prefix +
       info +
+      "High inrush current may occur at switch-on. " +
       time +
       "Check that the peak charging current on " +
       source +
