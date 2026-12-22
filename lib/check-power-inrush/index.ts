@@ -9,7 +9,8 @@ import {
   describePath,
   evaluate,
   type ChargingPath,
-  type Startup,
+  requestChargingLimits,
+  type ChargingLimits,
 } from "./evaluate"
 import { identifySwitch, nominalLimit, rampEstimate, type Pin } from "./models"
 
@@ -18,7 +19,7 @@ type Part = SourceComponentBase & {
   capacitance?: number
   resistance?: number
 }
-type Rail = SourceNet & { startup?: Startup }
+type Rail = SourceNet & ChargingLimits
 type Finding = {
   message: string
   paths: ChargingPath[]
@@ -47,11 +48,33 @@ function partName(part: Part, label: string) {
   return sanitizeReadableName(part.name, part.source_component_id, label)
 }
 
+function hasChargingConstraint(rail?: Rail) {
+  return (
+    rail?.max_charging_current !== undefined ||
+    rail?.max_slew_rate !== undefined ||
+    rail?.min_precharge_resistance !== undefined
+  )
+}
+
 function getRail(aliases: Rail[] = []) {
-  const profiles = aliases.filter((n) => n.startup)
-  // Never select a budget arbitrarily across conflicting net aliases.
-  if (profiles.length > 1) return { ...aliases[0], startup: undefined }
-  return profiles[0] ?? aliases[0]
+  const specified = aliases.filter(
+    (n) => n.nominal_voltage !== undefined || hasChargingConstraint(n),
+  )
+  if (specified.length <= 1) return specified[0] ?? aliases[0]
+  // Keep independent declarations on aliases. Never choose between conflicting values.
+  const rail = { ...specified[0] }
+  for (const field of [
+    "nominal_voltage",
+    "max_charging_current",
+    "max_slew_rate",
+    "min_precharge_resistance",
+  ] as const) {
+    const values = new Set(
+      specified.map((n) => n[field]).filter((v) => v !== undefined),
+    )
+    rail[field] = values.size === 1 ? values.values().next().value : undefined
+  }
+  return rail
 }
 
 /** Screen independent charging events using source connectivity only. */
@@ -148,7 +171,9 @@ export function checkPowerInrush(circuitJson: AnyCircuitElement[]): Finding[] {
     if (!caps.length) return
     const from = getRail(nets.get(input))
     const to = getRail(nets.get(output))
-    const startup = to?.startup ?? from?.startup
+    // Prefer a local limit for this bank. The supply can provide either value independently.
+    const voltage = to?.nominal_voltage ?? from?.nominal_voltage
+    const budget = to?.max_charging_current ?? from?.max_charging_current
     const path: ChargingPath = {
       input_source_net_id: from?.source_net_id,
       output_source_net_id: to?.source_net_id,
@@ -158,10 +183,8 @@ export function checkPowerInrush(circuitJson: AnyCircuitElement[]): Finding[] {
       ),
       capacitance: caps.reduce((c, s) => c + s.part.capacitance!, 0),
     }
-    if (startup) {
-      path.voltage = startup.voltage
-      path.available_current = startup.available_current
-    }
+    if (voltage !== undefined) path.nominal_voltage = voltage
+    if (budget !== undefined) path.max_charging_current = budget
     if (
       limit?.ftype === "simple_resistor" &&
       limit.resistance &&
@@ -172,10 +195,9 @@ export function checkPowerInrush(circuitJson: AnyCircuitElement[]): Finding[] {
     }
     // A slew or series resistance on the input does not constrain a later enable.
     const bounds: number[] = []
-    if (to?.startup?.max_slew_rate)
-      bounds.push(path.capacitance * to.startup.max_slew_rate)
-    if (to?.startup?.min_precharge_resistance)
-      bounds.push(to.startup.voltage / to.startup.min_precharge_resistance)
+    if (to?.max_slew_rate) bounds.push(path.capacitance * to.max_slew_rate)
+    if (to?.min_precharge_resistance && voltage !== undefined)
+      bounds.push(voltage / to.min_precharge_resistance)
     if (bounds.length) path.estimated_charging_current = Math.min(...bounds)
     else if (
       ramp?.ftype === "simple_capacitor" &&
@@ -190,7 +212,9 @@ export function checkPowerInrush(circuitJson: AnyCircuitElement[]): Finding[] {
     }
     const reason = evaluate(path)
     if (!reason) return
-    const source = railName(to?.startup ? to : from)
+    const local = to?.max_charging_current !== undefined
+    const source = railName(local ? to : (from ?? to))
+    const budgetNet = local ? output : input
     let message = describePath(
       path,
       reason,
@@ -212,16 +236,15 @@ export function checkPowerInrush(circuitJson: AnyCircuitElement[]): Finding[] {
     const subcircuit_id = sw?.subcircuit_id ?? to?.subcircuit_id
     if (reason === "missing_budget" || reason === "missing_model") {
       const request =
-        reason === "missing_budget" ? grouped.get(input) : undefined
+        reason === "missing_budget" ? grouped.get(budgetNet) : undefined
       if (request) {
         request.paths.push(path)
         request.message =
           request.paths.length +
           " independent capacitor banks on " +
           source +
-          ". Check inrush at switch-on. Set startup voltage and availableCurrent on " +
-          source +
-          "."
+          ". " +
+          requestChargingLimits(request.paths, source)
         return
       }
       const hint: Finding = {
@@ -231,7 +254,7 @@ export function checkPowerInrush(circuitJson: AnyCircuitElement[]): Finding[] {
         paths: [path],
         subcircuit_id,
       }
-      if (reason === "missing_budget") grouped.set(input, hint)
+      if (reason === "missing_budget") grouped.set(budgetNet, hint)
       found.push(hint)
     } else {
       found.push({
@@ -269,7 +292,7 @@ export function checkPowerInrush(circuitJson: AnyCircuitElement[]): Finding[] {
   for (const rail of shunts.keys()) {
     if (
       !switched.has(rail) &&
-      (hotPlug.has(rail) || getRail(nets.get(rail))?.startup)
+      (hotPlug.has(rail) || hasChargingConstraint(getRail(nets.get(rail))))
     )
       assess(rail, rail)
   }

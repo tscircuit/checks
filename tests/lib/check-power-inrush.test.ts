@@ -1,23 +1,23 @@
 import { expect, test } from "bun:test"
 import type { AnyCircuitElement } from "circuit-json"
 import { checkPowerInrush, runAllNetlistChecks } from "../../index"
-import type { Startup } from "../../lib/check-power-inrush/evaluate"
+import type { ChargingLimits } from "../../lib/check-power-inrush/evaluate"
 
-const pd = { voltage: 9, available_current: 3 }
-function fixture(startup?: Startup) {
+const pd = { nominal_voltage: 9, max_charging_current: 3 }
+function fixture(limits?: ChargingLimits) {
   const json: AnyCircuitElement[] = []
-  function net(name: string, profile?: Startup) {
+  function net(name: string, profile?: ChargingLimits) {
     json.push({
       type: "source_net",
       source_net_id: "source_net_" + name,
       name,
       member_source_group_ids: [],
       is_ground: name === "GND",
-      ...(profile && { startup: profile }),
+      ...profile,
     })
   }
   net("GND")
-  net("PD_LOAD", startup)
+  net("PD_LOAD", limits)
   for (const name of ["VMOTOR", "ENABLE", "CL", "RAMP"]) net(name)
   function add(
     name: string,
@@ -103,8 +103,8 @@ function fixture(startup?: Startup) {
   return { json, add, net, cap, switchOn, rampOn }
 }
 
-function motor(startup?: Startup) {
-  const f = fixture(startup)
+function motor(limits?: ChargingLimits) {
+  const f = fixture(limits)
   f.switchOn()
   for (const n of [93, 94, 95, 96]) f.cap("C" + n, 150)
   for (const n of [90, 91, 92]) f.cap("C" + n, 1)
@@ -125,10 +125,12 @@ test("the normal netlist pass catches the BLDC switch without a source profile",
   expect(results[0].message).toContain(
     "VMOTOR has 613.1 µF behind U11. R142 sets a nominal 3.63 A",
   )
-  expect(results[0].message).toContain("PD_LOAD")
+  expect(results[0].message).toContain(
+    "Set nominalVoltage and maxChargingCurrent on PD_LOAD",
+  )
   const path = results[0].paths[0]
   expect(path.capacitor_source_component_ids).toHaveLength(9)
-  expect(path.available_current).toBeUndefined()
+  expect(path.max_charging_current).toBeUndefined()
   expect(path.estimated_charging_current).toBeUndefined()
   expect(json).toEqual(original)
 })
@@ -138,7 +140,9 @@ test("a nominal switch limit is distinguished from actual charging current", () 
   const [warning] = checkPowerInrush(json)
   expect(warning.type).toBe("source_power_inrush_warning")
   expect(warning.message).toContain("can allow")
-  expect(warning.message).toContain("1.84 ms")
+  expect(warning.message).toContain(
+    "Charging from 0 V to 9 V needs at least 1.84 ms",
+  )
   expect(warning.paths[0].nominal_current_limit).toBeCloseTo(3.626)
   expect(warning.paths[0].estimated_charging_current).toBeUndefined()
 })
@@ -203,9 +207,12 @@ test("group independent ports on one supply without adding their banks", () => {
   expect(results[0].paths).toHaveLength(4)
   expect(results[0].paths[0].capacitance).toBeCloseTo(0.0002201, 9)
 })
-test("controlled startup uses the ramp only with fast recovery disabled", () => {
+test("controlled charging uses the ramp only with fast recovery disabled", () => {
   const run = (budget: number, pgth = "GND") => {
-    const { rampOn, cap, json } = fixture({ ...pd, available_current: budget })
+    const { rampOn, cap, json } = fixture({
+      ...pd,
+      max_charging_current: budget,
+    })
     rampOn(pgth)
     cap("C1", 613.1)
     return checkPowerInrush(json)
@@ -216,24 +223,24 @@ test("controlled startup uses the ramp only with fast recovery disabled", () => 
   expect(run(0.8, "ENABLE")[0].type).toBe("source_power_inrush_hint")
 })
 test("100 µF and 1 ms apply only when evidence is incomplete", () => {
-  function result(uF: number, startup?: Startup) {
-    const { switchOn, cap, json } = fixture(startup)
+  function result(uF: number, limits?: ChargingLimits) {
+    const { switchOn, cap, json } = fixture(limits)
     switchOn()
     cap("C1", uF)
     return checkPowerInrush(json)[0]?.type
   }
   expect(result(99)).toBeUndefined()
   expect(result(100)).toBe("source_power_inrush_hint")
-  expect(result(299, { ...pd, voltage: 10 })).toBeUndefined()
-  expect(result(300, { ...pd, voltage: 10 })).toBe(
+  expect(result(299, { ...pd, nominal_voltage: 10 })).toBeUndefined()
+  expect(result(300, { ...pd, nominal_voltage: 10 })).toBe(
     "source_power_inrush_warning",
   )
-  expect(result(1, { ...pd, available_current: 0 })).toBe(
+  expect(result(1, { ...pd, max_charging_current: 0 })).toBe(
     "source_power_inrush_warning",
   )
 })
 test("an explicit local slew or unbypassed precharge also checks small direct banks", () => {
-  function run(limits: Partial<Startup>) {
+  function run(limits: ChargingLimits) {
     const { json, cap } = fixture({ ...pd, ...limits })
     cap("C1", 10, "PD_LOAD")
     return checkPowerInrush(json)
@@ -247,4 +254,62 @@ test("an explicit local slew or unbypassed precharge also checks small direct ba
   expect(run({ max_slew_rate: 400000, min_precharge_resistance: 10 })).toEqual(
     [],
   )
+})
+
+test("flat limits on VMOTOR take effect without any supply metadata", () => {
+  const { json } = motor()
+  const output = json.find(
+    (e) => e.type === "source_net" && e.name === "VMOTOR",
+  )!
+  Object.assign(output, pd)
+  const [warning] = checkPowerInrush(json)
+  expect(warning.type).toBe("source_power_inrush_warning")
+  expect(warning.message).toContain("budget on VMOTOR")
+  expect(warning.paths[0]).toMatchObject(pd)
+  expect(warning.paths[0].minimum_charge_time).toBeCloseTo(0.0018393, 8)
+})
+
+test("a partial constraint prompts only for the missing value", () => {
+  const [current] = checkPowerInrush(motor({ nominal_voltage: 9 }).json)
+  expect(current.message).toContain("Set maxChargingCurrent on PD_LOAD")
+  const [volts] = checkPowerInrush(motor({ max_charging_current: 3 }).json)
+  expect(volts.type).toBe("source_power_inrush_hint")
+  expect(volts.message).toContain("Set nominalVoltage on PD_LOAD")
+  expect(volts.paths[0].minimum_charge_time).toBeUndefined()
+  expect(
+    checkPowerInrush(motor({ max_charging_current: 0 }).json)[0].type,
+  ).toBe("source_power_inrush_warning")
+})
+
+test("a modeled ramp can be checked against current alone", () => {
+  function run(limit?: number) {
+    const f = fixture({ max_charging_current: limit })
+    f.rampOn()
+    f.cap("C1", 613.1)
+    return checkPowerInrush(f.json)
+  }
+  expect(run()[0].message).toContain("Set maxChargingCurrent on PD_LOAD")
+  expect(run(3)).toEqual([])
+  const [warning] = run(0.8)
+  expect(warning.type).toBe("source_power_inrush_warning")
+  expect(warning.message).toContain("0.851 A")
+  expect(warning.message).not.toMatch(/undefined|NaN|ms at/)
+  expect(warning.paths[0].minimum_charge_time).toBeUndefined()
+})
+
+test("voltage on the supply and current on the load combine with local precharge", () => {
+  const { json } = motor({ nominal_voltage: 9 })
+  const out = json.find((e) => e.type === "source_net" && e.name === "VMOTOR")!
+  Object.assign(out, { max_charging_current: 3, min_precharge_resistance: 2 })
+  const [warning] = checkPowerInrush(json)
+  expect(warning.paths[0].estimated_charging_current).toBe(4.5)
+  expect(warning.paths[0].nominal_voltage).toBe(9)
+  Object.assign(out, { min_precharge_resistance: 3 })
+  expect(checkPowerInrush(json)).toEqual([])
+})
+
+test("nominal voltage alone does not mark an ordinary rail as switched", () => {
+  const { json, cap } = fixture({ nominal_voltage: 9 })
+  cap("C1", 500, "PD_LOAD")
+  expect(checkPowerInrush(json)).toEqual([])
 })

@@ -1,8 +1,8 @@
 // Structural types keep the rule usable with circuit-json peers predating
-// startup metadata, including old saved exports.
-export type Startup = {
-  voltage: number
-  available_current: number
+// net charging constraints, including old saved exports.
+export type ChargingLimits = {
+  nominal_voltage?: number
+  max_charging_current?: number
   max_slew_rate?: number
   min_precharge_resistance?: number
 }
@@ -13,8 +13,8 @@ export type ChargingPath = {
   setting_source_component_id?: string
   capacitor_source_component_ids: string[]
   capacitance: number
-  voltage?: number
-  available_current?: number
+  nominal_voltage?: number
+  max_charging_current?: number
   nominal_current_limit?: number
   estimated_charging_current?: number
   minimum_charge_time?: number
@@ -23,25 +23,26 @@ export type ChargingPath = {
 export function evaluate(path: ChargingPath) {
   const {
     capacitance,
-    voltage,
-    available_current: budget,
+    nominal_voltage: voltage,
+    max_charging_current: budget,
     estimated_charging_current: estimate,
     nominal_current_limit: limit,
   } = path
   if (budget === 0) return "exhausted"
   if (budget !== undefined && voltage !== undefined) {
-    // Ideal lower bound, never an estimate of the actual rise time.
+    // Assume the bank starts at 0 V. C × V / I is a lower bound on charge time.
     path.minimum_charge_time = (capacitance * voltage) / budget
-    if (estimate !== undefined)
-      return estimate > budget ? "over_budget" : undefined
   }
+  // A known slew bounds the current independently of the final voltage.
+  if (budget !== undefined && estimate !== undefined)
+    return estimate > budget ? "over_budget" : undefined
   // These thresholds govern requests for missing data, never measured limits.
   const large =
     path.minimum_charge_time === undefined
       ? capacitance >= 100e-6 * (1 - 1e-12)
       : path.minimum_charge_time >= 1e-3 * (1 - 1e-12)
   if (!large) return
-  if (budget === undefined) return "missing_budget"
+  if (budget === undefined || voltage === undefined) return "missing_budget"
   if (limit !== undefined && limit > budget) return "limit_above_budget"
   return "missing_model"
 }
@@ -50,6 +51,27 @@ export function formatValue(n: number) {
   return Number(n.toPrecision(3)).toString()
 }
 export type Reason = NonNullable<ReturnType<typeof evaluate>>
+export function requestChargingLimits(paths: ChargingPath[], source: string) {
+  const missing = []
+  if (
+    paths.some(
+      (p) =>
+        p.nominal_voltage === undefined &&
+        p.estimated_charging_current === undefined,
+    )
+  )
+    missing.push("nominalVoltage")
+  if (paths.some((p) => p.max_charging_current === undefined))
+    missing.push("maxChargingCurrent")
+  return (
+    "Check inrush at switch-on. Set " +
+    missing.join(" and ") +
+    " on " +
+    source +
+    "."
+  )
+}
+
 export function describePath(
   path: ChargingPath,
   reason: Reason,
@@ -67,32 +89,22 @@ export function describePath(
     limit !== undefined
       ? setting + " sets a nominal " + fmt(limit) + " A current limit. "
       : ""
-  if (reason === "missing_budget") {
-    return (
-      prefix +
-      info +
-      "Check inrush at switch-on. Set startup voltage and availableCurrent on " +
-      source +
-      "."
-    )
-  }
+  if (reason === "missing_budget")
+    return prefix + info + requestChargingLimits([path], source)
   if (reason === "exhausted")
     return (
-      prefix +
-      "No startup current is available on " +
-      source +
-      " to charge this bank."
+      prefix + "No current is available on " + source + " to charge this bank."
     )
   if (reason === "missing_model") {
     return (
       prefix +
       info +
-      "Check startup inrush. Specify the maximum slew rate or precharge resistance on " +
+      "Check inrush at switch-on. Set maxSlewRate or minPrechargeResistance on " +
       rail +
       "."
     )
   }
-  const budget = fmt(path.available_current!) + " A"
+  const budget = fmt(path.max_charging_current!) + " A"
   const risk =
     reason === "limit_above_budget"
       ? info +
@@ -108,15 +120,15 @@ export function describePath(
         " budget on " +
         source +
         ". "
-  return (
-    prefix +
-    risk +
-    "Charging to " +
-    fmt(path.voltage!) +
-    " V needs at least " +
-    fmt(path.minimum_charge_time! * 1e3) +
-    " ms at " +
-    budget +
-    ". Check the ramp or add precharge."
-  )
+  const time =
+    path.minimum_charge_time === undefined
+      ? ""
+      : "Charging from 0 V to " +
+        fmt(path.nominal_voltage!) +
+        " V needs at least " +
+        fmt(path.minimum_charge_time * 1e3) +
+        " ms at " +
+        budget +
+        ". "
+  return prefix + risk + time + "Check the ramp or add precharge."
 }
