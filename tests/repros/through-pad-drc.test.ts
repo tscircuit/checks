@@ -61,6 +61,7 @@ test("through-pad DRC with and without explicit wire points at the contacts", as
     {
       type: "source_trace",
       source_trace_id: "source",
+      display_name: "SENSE",
       connected_source_port_ids: ["terminal"],
       connected_source_net_ids: [],
     },
@@ -107,10 +108,9 @@ test("through-pad DRC with and without explicit wire points at the contacts", as
   expect(expanded.map((error) => error.message)).toEqual([
     expect.stringContaining("too close to board edge"),
     expect.stringContaining("gap: 0.050000mm"),
-    expect.stringContaining("accidental contact"),
+    expect.stringContaining("SENSE overlaps with"),
   ])
-  // Same copper, but the compact route currently misses all three violations.
-  expect(compact).toEqual([])
+  expect(compact).toEqual(expanded)
 
   const notes: AnyCircuitElement[] = [
     { x: -2.7, y: -0.95, text: "Edge crossing" },

@@ -36,6 +36,7 @@ import {
   getBoardDrcValue,
   getPcbBoard,
 } from "lib/drc-defaults"
+import { getTraceCopperSegment } from "lib/util/get-trace-copper-segment"
 import { getLayersOfPcbElement } from "../util/getLayersOfPcbElement"
 import { getClosestPointBetweenSegmentAndBounds } from "./getClosestPointBetweenSegmentAndBounds"
 import { getClosestPointBetweenSegments } from "./getClosestPointBetweenSegments"
@@ -82,18 +83,14 @@ export function checkEachPcbTraceNonOverlapping(
       const p1 = pcbTrace.route[i]
       const p2 = pcbTrace.route[i + 1]
       if (
-        (p1.route_type !== "wire" && p1.route_type !== "via") ||
-        (p2.route_type !== "wire" && p2.route_type !== "via")
-      )
-        continue
-      const wire = p1.route_type === "wire" ? p1 : p2
-      if (wire.route_type !== "wire") continue
-      if (
         p1.route_type === "wire" &&
         p2.route_type === "wire" &&
         p1.layer !== p2.layer
       )
         continue
+      const segment = getTraceCopperSegment(p1, p2)
+      if (!segment) continue
+      const { start, end, wire } = segment
       segments.push({
         type: "pcb_trace_segment",
         pcb_trace_id: pcbTrace.pcb_trace_id,
@@ -106,11 +103,11 @@ export function checkEachPcbTraceNonOverlapping(
           wire.end_width ?? 0,
         ),
         layer: wire.layer,
-        x1: p1.x,
-        y1: p1.y,
-        x2: p2.x,
-        y2: p2.y,
-      } as PcbTraceSegment)
+        x1: start.x,
+        y1: start.y,
+        x2: end.x,
+        y2: end.y,
+      })
     }
     return segments
   })
