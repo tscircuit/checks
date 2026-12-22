@@ -3,8 +3,6 @@
 export type ChargingLimits = {
   nominal_voltage?: number
   max_charging_current?: number
-  max_slew_rate?: number
-  min_precharge_resistance?: number
 }
 export type ChargingPath = {
   input_source_net_id?: string
@@ -33,7 +31,7 @@ export function evaluate(path: ChargingPath) {
     // Assume the bank starts at 0 V. C × V / I is a lower bound on charge time.
     path.minimum_charge_time = (capacitance * voltage) / budget
   }
-  // A known slew bounds the current independently of the final voltage.
+  // A modeled switch ramp can give an estimate without the final voltage.
   if (budget !== undefined && estimate !== undefined)
     return estimate > budget ? "over_budget" : undefined
   // These thresholds govern requests for missing data, never measured limits.
@@ -95,16 +93,29 @@ export function describePath(
     return (
       prefix + "No current is available on " + source + " to charge this bank."
     )
+  const budget = fmt(path.max_charging_current!) + " A"
+  const time =
+    path.minimum_charge_time === undefined
+      ? ""
+      : "Charging from 0 V to " +
+        fmt(path.nominal_voltage!) +
+        " V needs at least " +
+        fmt(path.minimum_charge_time * 1e3) +
+        " ms at " +
+        budget +
+        ". "
   if (reason === "missing_model") {
     return (
       prefix +
       info +
-      "Check inrush at switch-on. Set maxSlewRate or minPrechargeResistance on " +
-      rail +
-      "."
+      time +
+      "Check that the peak charging current on " +
+      source +
+      " stays within " +
+      budget +
+      " at switch-on."
     )
   }
-  const budget = fmt(path.max_charging_current!) + " A"
   const risk =
     reason === "limit_above_budget"
       ? info +
@@ -119,16 +130,6 @@ export function describePath(
         budget +
         " budget on " +
         source +
-        ". "
-  const time =
-    path.minimum_charge_time === undefined
-      ? ""
-      : "Charging from 0 V to " +
-        fmt(path.nominal_voltage!) +
-        " V needs at least " +
-        fmt(path.minimum_charge_time * 1e3) +
-        " ms at " +
-        budget +
         ". "
   return prefix + risk + time + "Check the ramp or add precharge."
 }

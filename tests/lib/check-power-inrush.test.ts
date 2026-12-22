@@ -136,7 +136,7 @@ test("the normal netlist pass catches the BLDC switch without a source profile",
 })
 
 test("a nominal switch limit is distinguished from actual charging current", () => {
-  const { json } = motor({ ...pd, max_slew_rate: 1 })
+  const { json } = motor(pd)
   const [warning] = checkPowerInrush(json)
   expect(warning.type).toBe("source_power_inrush_warning")
   expect(warning.message).toContain("can allow")
@@ -239,21 +239,21 @@ test("100 µF and 1 ms apply only when evidence is incomplete", () => {
     "source_power_inrush_warning",
   )
 })
-test("an explicit local slew or unbypassed precharge also checks small direct banks", () => {
-  function run(limits: ChargingLimits) {
-    const { json, cap } = fixture({ ...pd, ...limits })
-    cap("C1", 10, "PD_LOAD")
+test("a direct bank with a budget and no model gets a timing hint only when large", () => {
+  function run(uF: number) {
+    const { json, cap } = fixture(pd)
+    cap("C1", uF, "PD_LOAD")
     return checkPowerInrush(json)
   }
-  expect(run({ max_slew_rate: 400000 })[0].type).toBe(
-    "source_power_inrush_warning",
+  expect(run(10)).toEqual([])
+  const [hint] = run(500)
+  expect(hint.type).toBe("source_power_inrush_hint")
+  expect(hint.paths[0].estimated_charging_current).toBeUndefined()
+  expect(hint.message).toContain("at least 1.5 ms at 3 A")
+  expect(hint.message).toContain(
+    "Check that the peak charging current on PD_LOAD stays within 3 A",
   )
-  expect(
-    run({ min_precharge_resistance: 1 })[0].paths[0].estimated_charging_current,
-  ).toBe(9)
-  expect(run({ max_slew_rate: 400000, min_precharge_resistance: 10 })).toEqual(
-    [],
-  )
+  expect(hint.message).not.toContain("Set ")
 })
 
 test("flat limits on VMOTOR take effect without any supply metadata", () => {
@@ -297,15 +297,16 @@ test("a modeled ramp can be checked against current alone", () => {
   expect(warning.paths[0].minimum_charge_time).toBeUndefined()
 })
 
-test("voltage on the supply and current on the load combine with local precharge", () => {
+test("voltage on the supply and current on the load combine for the same bank", () => {
   const { json } = motor({ nominal_voltage: 9 })
   const out = json.find((e) => e.type === "source_net" && e.name === "VMOTOR")!
-  Object.assign(out, { max_charging_current: 3, min_precharge_resistance: 2 })
+  Object.assign(out, { max_charging_current: 3 })
   const [warning] = checkPowerInrush(json)
-  expect(warning.paths[0].estimated_charging_current).toBe(4.5)
-  expect(warning.paths[0].nominal_voltage).toBe(9)
-  Object.assign(out, { min_precharge_resistance: 3 })
-  expect(checkPowerInrush(json)).toEqual([])
+  expect(warning.type).toBe("source_power_inrush_warning")
+  expect(warning.paths[0]).toMatchObject(pd)
+  expect(warning.paths[0].estimated_charging_current).toBeUndefined()
+  expect(warning.message).toContain("3 A budget on VMOTOR")
+  expect(warning.message).toContain("at least 1.84 ms")
 })
 
 test("nominal voltage alone does not mark an ordinary rail as switched", () => {

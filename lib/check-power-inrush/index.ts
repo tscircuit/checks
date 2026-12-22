@@ -48,27 +48,15 @@ function partName(part: Part, label: string) {
   return sanitizeReadableName(part.name, part.source_component_id, label)
 }
 
-function hasChargingConstraint(rail?: Rail) {
-  return (
-    rail?.max_charging_current !== undefined ||
-    rail?.max_slew_rate !== undefined ||
-    rail?.min_precharge_resistance !== undefined
-  )
-}
-
 function getRail(aliases: Rail[] = []) {
   const specified = aliases.filter(
-    (n) => n.nominal_voltage !== undefined || hasChargingConstraint(n),
+    (n) =>
+      n.nominal_voltage !== undefined || n.max_charging_current !== undefined,
   )
   if (specified.length <= 1) return specified[0] ?? aliases[0]
   // Keep independent declarations on aliases. Never choose between conflicting values.
   const rail = { ...specified[0] }
-  for (const field of [
-    "nominal_voltage",
-    "max_charging_current",
-    "max_slew_rate",
-    "min_precharge_resistance",
-  ] as const) {
+  for (const field of ["nominal_voltage", "max_charging_current"] as const) {
     const values = new Set(
       specified.map((n) => n[field]).filter((v) => v !== undefined),
     )
@@ -193,13 +181,7 @@ export function checkPowerInrush(circuitJson: AnyCircuitElement[]): Finding[] {
       path.setting_source_component_id = limit.source_component_id
       path.nominal_current_limit = nominalLimit(limit.resistance)
     }
-    // A slew or series resistance on the input does not constrain a later enable.
-    const bounds: number[] = []
-    if (to?.max_slew_rate) bounds.push(path.capacitance * to.max_slew_rate)
-    if (to?.min_precharge_resistance && voltage !== undefined)
-      bounds.push(voltage / to.min_precharge_resistance)
-    if (bounds.length) path.estimated_charging_current = Math.min(...bounds)
-    else if (
+    if (
       ramp?.ftype === "simple_capacitor" &&
       ramp.capacitance &&
       ramp.capacitance > 0
@@ -292,7 +274,8 @@ export function checkPowerInrush(circuitJson: AnyCircuitElement[]): Finding[] {
   for (const rail of shunts.keys()) {
     if (
       !switched.has(rail) &&
-      (hotPlug.has(rail) || hasChargingConstraint(getRail(nets.get(rail))))
+      (hotPlug.has(rail) ||
+        getRail(nets.get(rail))?.max_charging_current !== undefined)
     )
       assess(rail, rail)
   }
