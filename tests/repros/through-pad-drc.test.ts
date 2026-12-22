@@ -133,27 +133,14 @@ test("through-pad DRC with and without explicit wire points at the contacts", as
     font_size: 0.24,
     color: "#ffffff",
   }))
-  const svg = convertCircuitJsonToPcbSvg(
-    [...board, trace, ...notes, ...compact],
-    {
+  await expect(
+    convertCircuitJsonToPcbSvg([...board, trace, ...notes, ...compact], {
       width: 1000,
       height: 450,
-      viewport: { minX: -7, maxX: 7, minY: -3.2, maxY: 3.8 },
       showPcbNotes: true,
-      shouldDrawErrors: true,
       showErrorsInTextOverlay: true,
       shouldDrawRatsNest: false,
       includeVersion: false,
-    },
-  )
-  // All three markers share a Y coordinate. Keep their full messages in the
-  // overlay and hide the duplicate labels that would overlap on the trace.
-  const style = `<style>
-    text[data-type="pcb_trace_error"] { display: none }
-    rect[data-type="pcb_trace_error"] { stroke: white; stroke-width: 2 }
-    text[data-type="pcb_error_text_overlay"] { fill: #ff6868; font-size: 16px }
-  </style>`
-  await expect(svg.replace("</svg>", `${style}</svg>`)).toMatchSvgSnapshot(
-    import.meta.path,
-  )
+    }),
+  ).toMatchSvgSnapshot(import.meta.path)
 })
