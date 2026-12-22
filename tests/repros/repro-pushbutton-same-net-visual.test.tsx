@@ -61,7 +61,9 @@ test("pushbutton same-net DRC is visible in the schematic", async () => {
   expect(
     convertCircuitJsonToSchematicSvg([
       ...normalizeFixtureSourcePorts(annotatedCircuit.getCircuitJson()),
-      ...errors,
+      ...errors.filter(
+        (error) => error.type === "source_component_misconfigured_error",
+      ),
     ]),
   ).toMatchSvgSnapshot(import.meta.path)
 })
