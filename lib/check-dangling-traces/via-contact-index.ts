@@ -252,7 +252,7 @@ export function endpointTouchesVia(
     viaContactIndex,
   }: { connMap: ConnectivityMap; viaContactIndex: ViaContactIndex },
 ): boolean {
-  if (!Number.isFinite(width) || width <= 0) return false
+  if (!Number.isFinite(width) || width < 0) return false
   const netId = connMap.getNetConnectedToId(trace.pcb_trace_id)
   if (!netId) return false
   const viaContacts = viaContactIndex.get(netId)?.get(point.layer) ?? []

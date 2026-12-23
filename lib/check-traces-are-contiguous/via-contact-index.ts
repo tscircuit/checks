@@ -174,19 +174,22 @@ export function endpointTouchesVia({
   index: ViaContactIndex
   connectivity: ConnectivityMap
 }): boolean {
-  if (point.route_type !== "wire" || !Number.isFinite(width) || width <= 0)
+  // A point-only endpoint can contact a barrel without adding planar copper.
+  if (point.route_type !== "wire" || !Number.isFinite(width) || width < 0)
     return false
   const net = connectivity.getNetConnectedToId(ownerTrace.pcb_trace_id)
   if (!net) return false
   return (index.get(net)?.get(point.layer) ?? []).some((via) => {
-    if (via.ownerTraceId === ownerTrace.pcb_trace_id) return false
+    const touchesOtherTrace = [...via.touchingTraceIds].some(
+      (id) => id !== ownerTrace.pcb_trace_id,
+    )
+    // A trace's own barrel can join its endpoint to independent wire copper
+    // on another physical layer. Ownership alone cannot certify a junction.
+    if (via.ownerTraceId === ownerTrace.pcb_trace_id && !touchesOtherTrace)
+      return false
     // A lone via does not establish an onward connection. Its barrel must
     // reach a same-net pad or another nondegenerate trace on a physical layer.
-    if (
-      !via.touchesPad &&
-      ![...via.touchingTraceIds].some((id) => id !== ownerTrace.pcb_trace_id)
-    )
-      return false
+    if (!via.touchesPad && !touchesOtherTrace) return false
     // When a route-only via has no diameter, certify exact center contact only.
     const contactDistance =
       via.radius === undefined ? 0 : via.radius + width / 2
