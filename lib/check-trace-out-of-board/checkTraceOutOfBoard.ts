@@ -1,5 +1,5 @@
 import { cju } from "@tscircuit/circuit-json-util"
-import type { Point, Polygon } from "@tscircuit/math-utils"
+import type { Polygon } from "@tscircuit/math-utils"
 import { segmentToSegmentMinDistance } from "@tscircuit/math-utils"
 import type {
   AnyCircuitElement,
@@ -8,6 +8,7 @@ import type {
   PcbTraceError,
 } from "circuit-json"
 import { getBoardDrcValue, getPcbBoard } from "lib/drc-defaults"
+import { getTraceCopperSegment } from "lib/util/get-trace-copper-segment"
 import { jlcMinTolerances } from "@tscircuit/jlcpcb-manufacturing-specs"
 
 /**
@@ -83,13 +84,11 @@ export function checkPcbTracesOutOfBoard(
       const p1 = trace.route[i]
       const p2 = trace.route[i + 1]
 
-      // Only check wire segments
-      if (p1.route_type !== "wire" || p2.route_type !== "wire") continue
-
-      const traceWidth =
-        "width" in p1 ? p1.width : "width" in p2 ? p2.width : 0.1
-      const segmentStart: Point = { x: p1.x, y: p1.y }
-      const segmentEnd: Point = { x: p2.x, y: p2.y }
+      if (p1.route_type === "via" || p2.route_type === "via") continue
+      const segment = getTraceCopperSegment(p1, p2)
+      if (!segment) continue
+      const { start: segmentStart, end: segmentEnd, wire } = segment
+      const traceWidth = wire.width ?? 0.1
 
       // Calculate minimum distance from trace segment to board polygon
       let minDistance = Number.POSITIVE_INFINITY

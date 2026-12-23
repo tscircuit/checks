@@ -1,4 +1,5 @@
 import {
+  getReadableNameForElementId,
   getReadableNameForPort as getReadableNameForPcbPort,
   getReadableNameForTrace as getReadableNameForPcbTrace,
 } from "lib/util/get-readable-names"
@@ -10,9 +11,8 @@ import type {
   PcbPort,
   PcbTrace,
   SourceTrace,
-  PcbSmtPad,
-  PcbPlatedHole,
 } from "circuit-json"
+import type { PcbPad } from "../util/route-point-touches-pad"
 import { pointToSegmentDistance } from "@tscircuit/math-utils"
 import { isPointInPad } from "./is-point-in-pad"
 import {
@@ -31,6 +31,10 @@ import {
 import { getLayersOfPcbElement } from "../util/getLayersOfPcbElement"
 import { endpointTouchesVia, getViaContactIndex } from "./via-contact-index"
 import {
+  createRoutePadContactContext,
+  getThroughPadGap,
+} from "./route-through-pad-connects-adjacent-wires"
+import {
   createRouteViaContactContext,
   routeViaConnectsAdjacentWires,
 } from "./route-via-connects-adjacent-wires"
@@ -41,7 +45,6 @@ type PcbTraceWireRoutePoint = Extract<
   PcbTraceRoutePoint,
   { route_type: "wire" }
 >
-type PcbPad = PcbSmtPad | PcbPlatedHole
 
 interface TraceWireSegment {
   trace: PcbTrace
@@ -336,6 +339,7 @@ function checkTracesAreContiguous(
   } = {},
 ): PcbTraceError[] {
   const routeViaContext = createRouteViaContactContext(circuitJson)
+  const routePadContext = createRoutePadContactContext(circuitJson)
   const errors: PcbTraceError[] = getTracePortLayerMismatches(circuitJson).map(
     ({ trace, point, index, port, padLayers }) => ({
       type: "pcb_trace_error",
@@ -359,13 +363,6 @@ function checkTracesAreContiguous(
   const sourceTraces = circuitJson.filter(
     (el) => el.type === "source_trace",
   ) as SourceTrace[]
-  const pcbSmtPads = circuitJson.filter(
-    (el) => el.type === "pcb_smtpad",
-  ) as PcbSmtPad[]
-  const pcbPlatedHoles = circuitJson.filter(
-    (el) => el.type === "pcb_plated_hole",
-  ) as PcbPlatedHole[]
-
   const padMap = new Map<PcbPortId, PcbPad[]>()
   let fullConnectivityMap: ConnectivityMap | undefined = connMap
   let traceWireSegmentsByNetAndLayer: TraceWireSegmentsByNetAndLayer | undefined
@@ -390,18 +387,9 @@ function checkTracesAreContiguous(
   }
   const checkedSourceTraceIds = new Set<string>()
 
-  for (const pad of pcbSmtPads) {
+  for (const pad of routePadContext.pads.values()) {
     if (pad.pcb_port_id) {
       padMap.set(pad.pcb_port_id, [...(padMap.get(pad.pcb_port_id) ?? []), pad])
-    }
-  }
-
-  for (const hole of pcbPlatedHoles) {
-    if (hole.pcb_port_id) {
-      padMap.set(hole.pcb_port_id, [
-        ...(padMap.get(hole.pcb_port_id) ?? []),
-        hole,
-      ])
     }
   }
 
@@ -483,39 +471,66 @@ function checkTracesAreContiguous(
       const currentPoint = trace.route[i]
       const nextPoint = trace.route[i + 1]
 
-      if (currentPoint.route_type === "via") {
-        const prevIsWire = prevPoint.route_type === "wire"
-        const nextIsWire = nextPoint.route_type === "wire"
+      if (prevPoint.route_type !== "wire" || nextPoint.route_type !== "wire")
+        continue
 
-        if (prevIsWire && nextIsWire) {
-          if (
-            !routeViaConnectsAdjacentWires({
-              via: currentPoint,
-              incoming: prevPoint,
-              outgoing: nextPoint,
-              traceId: trace.pcb_trace_id,
-              context: routeViaContext,
-            })
-          ) {
-            traceName ??= getReadableNameForPcbTrace(
-              circuitJson,
-              trace.pcb_trace_id,
-            )
-            errors.push({
-              type: "pcb_trace_error",
-              message: `Via in trace [${traceName}] does not connect its adjacent wire layers at position {x: ${currentPoint.x}, y: ${currentPoint.y}}.`,
-              source_trace_id:
-                sourceTrace?.source_trace_id ||
-                trace.source_trace_id ||
-                `!${trace.pcb_trace_id}`,
-              error_type: "pcb_trace_error",
-              pcb_trace_id: trace.pcb_trace_id,
-              pcb_trace_error_id: `misaligned_via_${trace.pcb_trace_id}_${i}`,
-              pcb_component_ids: [],
-              pcb_port_ids: [],
-            })
-          }
-        }
+      if (currentPoint.route_type === "through_pad") {
+        const gap = getThroughPadGap({ trace, index: i }, routePadContext)
+        if (!gap) continue
+        const { pcb_port_id, pcb_component_id } = gap.pad
+        // Completely disconnected required ports are reported by the port check below.
+        if (
+          pcb_port_id &&
+          expectedPorts.some((port) => port.pcb_port_id === pcb_port_id) &&
+          !reachesPortThroughCopper(trace.pcb_trace_id, pcb_port_id)
+        )
+          continue
+        traceName ??= getReadableNameForPcbTrace(
+          circuitJson,
+          trace.pcb_trace_id,
+        )
+        const padName = getReadableNameForElementId(circuitJson, gap.padId)
+        const direction = gap.side === "start" ? "incoming" : "outgoing"
+        errors.push({
+          type: "pcb_trace_error",
+          error_type: "pcb_trace_error",
+          message: `Trace [${traceName}] is not connected to ${padName} (${direction} on ${gap.layer})`,
+          pcb_trace_id: trace.pcb_trace_id,
+          source_trace_id: trace.source_trace_id || `!${trace.pcb_trace_id}`,
+          pcb_trace_error_id: `misaligned_through_pad_${trace.pcb_trace_id}_${gap.padId}_${gap.side}`,
+          pcb_component_ids: pcb_component_id ? [pcb_component_id] : [],
+          pcb_port_ids: pcb_port_id ? [pcb_port_id] : [],
+          center: gap.center,
+        })
+      }
+
+      if (
+        currentPoint.route_type === "via" &&
+        !routeViaConnectsAdjacentWires({
+          via: currentPoint,
+          incoming: prevPoint,
+          outgoing: nextPoint,
+          traceId: trace.pcb_trace_id,
+          context: routeViaContext,
+        })
+      ) {
+        traceName ??= getReadableNameForPcbTrace(
+          circuitJson,
+          trace.pcb_trace_id,
+        )
+        errors.push({
+          type: "pcb_trace_error",
+          message: `Via in trace [${traceName}] does not connect its adjacent wire layers at position {x: ${currentPoint.x}, y: ${currentPoint.y}}.`,
+          source_trace_id:
+            sourceTrace?.source_trace_id ||
+            trace.source_trace_id ||
+            `!${trace.pcb_trace_id}`,
+          error_type: "pcb_trace_error",
+          pcb_trace_id: trace.pcb_trace_id,
+          pcb_trace_error_id: `misaligned_via_${trace.pcb_trace_id}_${i}`,
+          pcb_component_ids: [],
+          pcb_port_ids: [],
+        })
       }
     }
 

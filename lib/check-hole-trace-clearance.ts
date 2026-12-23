@@ -10,6 +10,7 @@ import { isTraceObstacleOverlap } from "./check-pad-clearance/common"
 import { jlcMinTolerances } from "@tscircuit/jlcpcb-manufacturing-specs"
 import type { AnyCircuitElement, PcbTraceError } from "circuit-json"
 import { getBoardDrcValue, getPcbBoard } from "./drc-defaults"
+import { getTraceCopperSegment } from "lib/util/get-trace-copper-segment"
 import { SpatialObjectIndex } from "./data-structures/SpatialIndex"
 
 /** Checks trace copper against physical non-plated holes on every copper layer. */
@@ -46,28 +47,17 @@ export function checkHoleTraceClearance(
     for (let i = 1; i < trace.route.length; i++) {
       const a = trace.route[i - 1]!
       const b = trace.route[i]!
-      if (
-        (a.route_type !== "wire" && a.route_type !== "via") ||
-        (b.route_type !== "wire" && b.route_type !== "via")
-      )
-        continue
-      if (a.route_type !== "wire" && b.route_type !== "wire") continue
-      if (
-        a.route_type === "wire" &&
-        b.route_type === "wire" &&
-        a.layer !== b.layer
-      )
-        continue
-      const wire = a.route_type === "wire" ? a : b
-      if (wire.route_type !== "wire") continue
+      const segment = getTraceCopperSegment(a, b)
+      if (!segment) continue
+      const { start, end, wire } = segment
       const halfWidth =
         Math.max(wire.width, wire.start_width ?? 0, wire.end_width ?? 0) / 2
       const candidates = index.getObjectsInBounds(
         {
-          minX: Math.min(a.x, b.x),
-          minY: Math.min(a.y, b.y),
-          maxX: Math.max(a.x, b.x),
-          maxY: Math.max(a.y, b.y),
+          minX: Math.min(start.x, end.x),
+          minY: Math.min(start.y, end.y),
+          maxX: Math.max(start.x, end.x),
+          maxY: Math.max(start.y, end.y),
         },
         required + halfWidth,
       )
@@ -75,7 +65,13 @@ export function checkHoleTraceClearance(
         const hole = geometry.sourceElement
         if (hole.type !== "pcb_hole") continue
         const { gap, center } = getTraceHoleClearance(
-          { x1: a.x, y1: a.y, x2: b.x, y2: b.y, thickness: halfWidth * 2 },
+          {
+            x1: start.x,
+            y1: start.y,
+            x2: end.x,
+            y2: end.y,
+            thickness: halfWidth * 2,
+          },
           geometry,
         )
         const pairId = `${trace.pcb_trace_id}_${hole.pcb_hole_id}`
