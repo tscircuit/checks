@@ -4,21 +4,8 @@ import type {
   PcbTraceRoutePointWire,
 } from "circuit-json"
 
-export async function renderThroughPadBoard({
-  explicitContacts = false,
-  clear = false,
-  omitPadId = false,
-  startX = -0.45,
-  endX = 0.45,
-}: {
-  explicitContacts?: boolean
-  clear?: boolean
-  omitPadId?: boolean
-  startX?: number
-  endX?: number
-} = {}) {
+export async function renderThroughPadBoard() {
   const circuit = new Circuit()
-  const notchBottom = clear ? 5 : 2
   // Offset H1 perpendicular to the 45° trace by its radius, half the wire and a 0.05 mm gap.
   const drillOffset = (0.5 + 0.1 + 0.05) / Math.SQRT2
   circuit.add(
@@ -34,8 +21,8 @@ export async function renderThroughPadBoard({
         { x: 15, y: -12.5 },
         { x: 15, y: 7.5 },
         { x: -2, y: 7.5 },
-        { x: -2, y: notchBottom },
-        { x: -4, y: notchBottom },
+        { x: -2, y: 2 },
+        { x: -4, y: 2 },
         { x: -4, y: 7.5 },
         { x: -9, y: 7.5 },
       ]}
@@ -62,24 +49,19 @@ export async function renderThroughPadBoard({
         shape="circle"
         diameter={1}
         pcbX={5 - drillOffset}
-        pcbY={clear ? -7 : -5 - drillOffset}
+        pcbY={-5 - drillOffset}
       />
-      <hole
-        name="H2"
-        shape="circle"
-        diameter={1}
-        pcbX={2.5}
-        pcbY={clear ? -5 : -2.5}
-      />
+      <hole name="H2" shape="circle" diameter={1} pcbX={2.5} pcbY={-2.5} />
     </board>,
   )
   await circuit.renderUntilSettled()
 
-  // Hand-route the same copper through J1.2 with or without redundant wire points.
+  // Hand-route R1.2 to C1.2 through the copper ring of J1.2.
   const sourceTrace = circuit.db.source_trace.list()[0]!
-  const [r1, j1, c1] = sourceTrace.connected_source_port_ids.map(
-    (source_port_id) => circuit.db.pcb_port.getWhere({ source_port_id })!,
-  )
+  const [r1Id, j1Id, c1Id] = sourceTrace.connected_source_port_ids
+  const r1 = circuit.db.pcb_port.getWhere({ source_port_id: r1Id })!
+  const j1 = circuit.db.pcb_port.getWhere({ source_port_id: j1Id })!
+  const c1 = circuit.db.pcb_port.getWhere({ source_port_id: c1Id })!
   const pin = circuit.db.pcb_plated_hole.getWhere({
     pcb_port_id: j1.pcb_port_id,
   })!
@@ -96,23 +78,38 @@ export async function renderThroughPadBoard({
     x: c1.x,
     y: c1.y,
   }
-  // The route follows y = -x relative to J1.2. The default contacts land on its ring.
+  // Both contacts land on the copper ring of the 1 mm drill (1.5 mm pad).
   const pad: PcbTraceRoutePointThroughPad = {
     route_type: "through_pad",
-    pcb_plated_hole_id: omitPadId ? undefined : pin.pcb_plated_hole_id,
-    start: { x: pin.x + startX, y: pin.y - startX },
-    end: { x: pin.x + endX, y: pin.y - endX },
+    pcb_plated_hole_id: pin.pcb_plated_hole_id,
+    start: { x: pin.x - 0.45, y: pin.y + 0.45 },
+    end: { x: pin.x + 0.45, y: pin.y - 0.45 },
     start_layer: top.layer,
     end_layer: bottom.layer,
     width: top.width,
   }
-  const route = explicitContacts
-    ? [top, { ...top, ...pad.start }, pad, { ...bottom, ...pad.end }, bottom]
-    : [top, pad, bottom]
+  const components = [...circuit.getCircuitJson()]
   const board = circuit.children[0]!
   board.add(
-    new PcbTrace({ source_trace_id: sourceTrace.source_trace_id, route }),
+    new PcbTrace({
+      source_trace_id: sourceTrace.source_trace_id,
+      route: [top, pad, bottom],
+    }),
   )
   await circuit.renderUntilSettled()
-  return circuit.getCircuitJson()
+  const trace = circuit.db.pcb_trace.list()[0]!
+  // The control route goes around the notch and drills on this same board.
+  const incoming = [
+    top,
+    { ...top, y: 2.2 },
+    { ...top, x: -4.4, y: 1.6 },
+    { ...top, x: -1.6, y: 1.6 },
+  ]
+  const outgoing = [
+    { ...bottom, x: 1.6, y: -1.6 },
+    { ...bottom, x: 7, y: -1.6 },
+    { ...bottom, y: -4.6 },
+    bottom,
+  ]
+  return { components, trace, top, pad, bottom, incoming, outgoing }
 }
