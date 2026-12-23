@@ -10,6 +10,11 @@ const showErrors = {
   includeVersion: false,
 }
 
+const incomingGapMessage =
+  "Trace [R1.2 to J1.2] is not connected to J1.pin2 (incoming on top)"
+const outgoingGapMessage =
+  "Trace [R1.2 to J1.2] is not connected to J1.pin2 (outgoing on bottom)"
+
 test("the same copper at J1.2 with and without explicit contacts", async () => {
   const { components, trace, top, pad, bottom } = await renderThroughPadBoard()
   const compact = [...components, trace]
@@ -62,7 +67,7 @@ test("the incoming top wire stops short of J1.2", async () => {
   const errors = await runAllRoutingChecks(board)
 
   expect(errors).toMatchObject([
-    { message: "Incoming top wire does not touch J1.pin2", center: contact },
+    { message: incomingGapMessage, center: contact },
   ])
   const compact = [
     ...components,
@@ -96,7 +101,7 @@ test("the outgoing bottom wire stops short of J1.2", async () => {
   const errors = await runAllRoutingChecks(board)
 
   expect(errors).toMatchObject([
-    { message: "Outgoing bottom wire does not touch J1.pin2", center: contact },
+    { message: outgoingGapMessage, center: contact },
   ])
   const compact = [
     ...components,
@@ -184,9 +189,7 @@ test("without a pad ID the exit on J1.2 identifies the missing entry", async () 
     ...outgoing,
   ]
   const errors = await runAllRoutingChecks([...components, { ...trace, route }])
-  expect(errors).toMatchObject([
-    { message: "Incoming top wire does not touch J1.pin2", center: start },
-  ])
+  expect(errors).toMatchObject([{ message: incomingGapMessage, center: start }])
 })
 
 test("without a pad ID the entry on J1.2 identifies the missing exit", async () => {
@@ -199,7 +202,5 @@ test("without a pad ID the entry on J1.2 identifies the missing exit", async () 
     ...outgoing,
   ]
   const errors = await runAllRoutingChecks([...components, { ...trace, route }])
-  expect(errors).toMatchObject([
-    { message: "Outgoing bottom wire does not touch J1.pin2", center: end },
-  ])
+  expect(errors).toMatchObject([{ message: outgoingGapMessage, center: end }])
 })

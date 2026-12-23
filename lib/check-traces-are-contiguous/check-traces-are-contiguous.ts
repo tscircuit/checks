@@ -485,12 +485,16 @@ function checkTracesAreContiguous(
           !reachesPortThroughCopper(trace.pcb_trace_id, pcb_port_id)
         )
           continue
+        traceName ??= getReadableNameForPcbTrace(
+          circuitJson,
+          trace.pcb_trace_id,
+        )
         const padName = getReadableNameForElementId(circuitJson, gap.padId)
-        const direction = gap.side === "start" ? "Incoming" : "Outgoing"
+        const direction = gap.side === "start" ? "incoming" : "outgoing"
         errors.push({
           type: "pcb_trace_error",
           error_type: "pcb_trace_error",
-          message: `${direction} ${gap.layer} wire does not touch ${padName}`,
+          message: `Trace [${traceName}] is not connected to ${padName} (${direction} on ${gap.layer})`,
           pcb_trace_id: trace.pcb_trace_id,
           source_trace_id: trace.source_trace_id || `!${trace.pcb_trace_id}`,
           pcb_trace_error_id: `misaligned_through_pad_${trace.pcb_trace_id}_${gap.padId}_${gap.side}`,

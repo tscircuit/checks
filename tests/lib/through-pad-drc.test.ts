@@ -198,7 +198,8 @@ test("a wire entirely inside the drill misses the unnamed pad's copper", () => {
   const errors = checkTracesAreContiguous([hole, { ...trace, route }])
   expect(errors).toContainEqual(
     expect.objectContaining({
-      message: "Incoming top wire does not touch unnamed through-hole pad",
+      message:
+        "Trace [unnamed trace] is not connected to unnamed through-hole pad (incoming on top)",
       center: transition.start,
     }),
   )
