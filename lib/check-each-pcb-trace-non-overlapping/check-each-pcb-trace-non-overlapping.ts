@@ -82,12 +82,6 @@ export function checkEachPcbTraceNonOverlapping(
     for (let i = 0; i < pcbTrace.route.length - 1; i++) {
       const p1 = pcbTrace.route[i]
       const p2 = pcbTrace.route[i + 1]
-      if (
-        p1.route_type === "wire" &&
-        p2.route_type === "wire" &&
-        p1.layer !== p2.layer
-      )
-        continue
       const segment = getTraceCopperSegment(p1, p2)
       if (!segment) continue
       const { start, end, wire } = segment

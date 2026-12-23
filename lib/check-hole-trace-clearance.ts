@@ -47,12 +47,6 @@ export function checkHoleTraceClearance(
     for (let i = 1; i < trace.route.length; i++) {
       const a = trace.route[i - 1]!
       const b = trace.route[i]!
-      if (
-        a.route_type === "wire" &&
-        b.route_type === "wire" &&
-        a.layer !== b.layer
-      )
-        continue
       const segment = getTraceCopperSegment(a, b)
       if (!segment) continue
       const { start, end, wire } = segment

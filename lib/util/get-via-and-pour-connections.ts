@@ -144,16 +144,9 @@ export function getViaAndPourConnections(
           b = copper.route[i + 1]
         if (a.route_type !== "via") {
           if (!b || b.route_type === "via") continue
-          if (
-            a.route_type === "wire" &&
-            b.route_type === "wire" &&
-            a.layer !== b.layer
-          )
-            continue
           const segment = getTraceCopperSegment(a, b)
           if (!segment) continue
           const { start, end, wire } = segment
-          if (start.x === end.x && start.y === end.y) continue
           const { layer, width } = wire
           if (width > 0) {
             const radius = width / 2

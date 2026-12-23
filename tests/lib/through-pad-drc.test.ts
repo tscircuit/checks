@@ -12,6 +12,7 @@ import {
   checkHoleTraceClearance,
   checkPcbTracesOutOfBoard,
 } from "../../index"
+import { getTraceCopperSegment } from "lib/util/get-trace-copper-segment"
 
 const pad: PcbTraceRoutePointThroughPad = {
   route_type: "through_pad",
@@ -55,95 +56,119 @@ const drill: PcbHole = {
   y: 0,
 }
 
-test("both through-pad approaches use the adjacent wire width at the board edge", () => {
-  // The wire center is 0.25 mm from each edge, leaving only 0.15 mm of clearance.
+const topDrill = { ...drill, pcb_hole_id: "left", x: -2.5 }
+const bottomDrill = { ...drill, pcb_hole_id: "right", x: 2.5 }
+
+test("board-edge clearance uses the width of each wire approaching the pad", () => {
+  // Each centerline is 0.25 mm from the edge, leaving 0.15 mm of clearance.
   const errors = checkPcbTracesOutOfBoard([{ ...board, height: 0.5 }, trace])
-  expect(errors.map((error) => error.center)).toEqual([
-    { x: -2.5, y: 0 },
-    { x: 2.5, y: 0 },
+  expect(errors).toMatchObject([
+    { center: { x: -2.5, y: 0 } },
+    { center: { x: 2.5, y: 0 } },
   ])
   expect(checkPcbTracesOutOfBoard([{ ...board, height: 0.8 }, trace])).toEqual(
     [],
   )
 })
 
-for (const { layer, x } of [
-  { layer: "top", x: -2.5 },
-  { layer: "bottom", x: 2.5 },
-]) {
-  test(`drill clearance and overlap are exclusive on the ${layer} wire`, () => {
-    const near = [board, trace, { ...drill, x, y: 0.45 }]
-    const clearance = checkHoleTraceClearance(near)
-    expect(clearance).toHaveLength(1)
-    expect(clearance[0]!.message).toContain("unnamed hole")
-    expect(clearance[0]!.message).toContain("gap: 0.050000mm")
-    expect(checkEachPcbTraceNonOverlapping(near)).toEqual([])
+test("a 0.05 mm drill gap is a clearance violation on both wires", () => {
+  const circuit = [
+    board,
+    trace,
+    { ...topDrill, y: 0.45 },
+    { ...bottomDrill, y: 0.45 },
+  ]
+  const errors = checkHoleTraceClearance(circuit)
+  expect(errors).toHaveLength(2)
+  expect(errors[0].message).toContain("unnamed hole")
+  expect(errors[0].message).toContain("gap: 0.050000mm")
+  expect(errors[1].message).toContain("gap: 0.050000mm")
+  expect(checkEachPcbTraceNonOverlapping(circuit)).toEqual([])
+})
 
-    const hit = [board, trace, { ...drill, x }]
-    expect(checkHoleTraceClearance(hit)).toEqual([])
-    const overlaps = checkEachPcbTraceNonOverlapping(hit)
-    expect(overlaps).toHaveLength(1)
-    expect(overlaps[0]!.message).toContain("accidental contact")
+test("drills crossing the wires produce only overlap errors", () => {
+  const circuit = [board, trace, topDrill, bottomDrill]
+  const errors = checkEachPcbTraceNonOverlapping(circuit)
+  expect(errors).toHaveLength(2)
+  expect(errors[0].message).toContain("accidental contact")
+  expect(errors[1].message).toContain("accidental contact")
+  expect(checkHoleTraceClearance(circuit)).toEqual([])
+})
 
-    const clear = [board, trace, { ...drill, x, y: 0.6 }]
-    expect(checkHoleTraceClearance(clear)).toEqual([])
-    expect(checkEachPcbTraceNonOverlapping(clear)).toEqual([])
-  })
-}
+test("the minimum drill gap is allowed on both wires", () => {
+  const circuit = [
+    board,
+    trace,
+    { ...topDrill, y: 0.6 },
+    { ...bottomDrill, y: 0.6 },
+  ]
+  expect(checkHoleTraceClearance(circuit)).toEqual([])
+  expect(checkEachPcbTraceNonOverlapping(circuit)).toEqual([])
+})
 
-test("contact selection follows the wire layer and never bridges the pad body", () => {
-  const obstacle: PcbSmtPad = {
+test("only obstacles on the wire layer overlap", () => {
+  const left: PcbSmtPad = {
     type: "pcb_smtpad",
-    pcb_smtpad_id: "obstacle",
+    pcb_smtpad_id: "left",
     shape: "circle",
     radius: 0.2,
     x: -2,
     y: 0,
     layer: "top",
   }
-  const reversedPad = {
+  const right: PcbSmtPad = {
+    ...left,
+    pcb_smtpad_id: "right",
+    x: 2,
+    layer: "bottom",
+  }
+  expect(checkEachPcbTraceNonOverlapping([trace, left, right])).toHaveLength(2)
+  expect(
+    checkEachPcbTraceNonOverlapping([
+      trace,
+      { ...left, layer: "bottom" },
+      { ...right, layer: "top" },
+    ]),
+  ).toEqual([])
+})
+
+test("reversing the pad metadata still selects the contact on each wire layer", () => {
+  const reversed: PcbTraceRoutePointThroughPad = {
     ...pad,
     start: pad.end,
     end: pad.start,
     start_layer: pad.end_layer,
     end_layer: pad.start_layer,
   }
-  const sameLayer: PcbTraceRoutePointThroughPad = { ...pad, end_layer: "top" }
-  for (const [contact, exit] of [
-    [pad, bottom],
-    [reversedPad, bottom],
-    [sameLayer, { ...top, x: 4 }],
-  ] as const) {
-    const signal = { ...trace, route: [top, contact, exit] }
-    for (const wire of [top, exit]) {
-      const onWire = { ...obstacle, x: wire.x / 2, layer: wire.layer }
-      const opposite: PcbSmtPad = {
-        ...onWire,
-        layer: wire.layer === "top" ? "bottom" : "top",
-      }
-      expect(checkEachPcbTraceNonOverlapping([signal, onWire])).toHaveLength(1)
-      expect(checkEachPcbTraceNonOverlapping([signal, opposite])).toEqual([])
-    }
-    expect(checkEachPcbTraceNonOverlapping([signal, drill])).toEqual([])
-    expect(checkHoleTraceClearance([signal, { ...drill, y: 0.45 }])).toEqual([])
-  }
+  expect(getTraceCopperSegment(top, reversed)?.end).toEqual(pad.start)
+  expect(getTraceCopperSegment(reversed, bottom)?.start).toEqual(pad.end)
 })
 
-test("unmatched layers and zero-length pad contacts have no planar copper", () => {
+test("same-layer wires enter at start and leave at end without bridging the pad", () => {
+  const sameLayer: PcbTraceRoutePointThroughPad = { ...pad, end_layer: "top" }
+  const exit = { ...top, x: 4 }
+  const signal = { ...trace, route: [top, sameLayer, exit] }
+  expect(getTraceCopperSegment(top, sameLayer)?.end).toEqual(pad.start)
+  expect(getTraceCopperSegment(sameLayer, exit)?.start).toEqual(pad.end)
+  expect(checkEachPcbTraceNonOverlapping([signal, drill])).toEqual([])
+  expect(checkHoleTraceClearance([signal, { ...drill, y: 0.45 }])).toEqual([])
+})
+
+test("a wire cannot span layers without a transition", () => {
   const inner = { ...top, layer: "inner1" as const }
-  for (const route of [
-    [inner, pad, { ...inner, x: 4 }],
-    [{ ...top, ...pad.start }, pad, { ...bottom, ...pad.end }],
-  ]) {
-    const signal = { ...trace, route }
-    expect(
-      checkPcbTracesOutOfBoard([{ ...board, height: 0.5 }, signal]),
-    ).toEqual([])
-    expect(
-      checkHoleTraceClearance([signal, { ...drill, ...pad.start, y: 0.45 }]),
-    ).toEqual([])
-    expect(
-      checkEachPcbTraceNonOverlapping([signal, { ...drill, ...pad.end }]),
-    ).toEqual([])
-  }
+  expect(getTraceCopperSegment(inner, pad)).toBeUndefined()
+  expect(getTraceCopperSegment(pad, inner)).toBeUndefined()
+  expect(getTraceCopperSegment(top, bottom)).toBeUndefined()
+  expect(
+    checkPcbTracesOutOfBoard([
+      { ...board, height: 0.5 },
+      { ...trace, route: [top, bottom] },
+    ]),
+  ).toEqual([])
+})
+
+test("coincident wire points and pad contacts add no copper segment", () => {
+  expect(getTraceCopperSegment(top, top)).toBeUndefined()
+  expect(getTraceCopperSegment({ ...top, ...pad.start }, pad)).toBeUndefined()
+  expect(getTraceCopperSegment(pad, { ...bottom, ...pad.end })).toBeUndefined()
 })

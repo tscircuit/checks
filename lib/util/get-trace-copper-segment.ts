@@ -4,11 +4,15 @@ import type {
   PcbTraceRoutePointThroughPad,
 } from "circuit-json"
 
-function getPadContact(
-  pad: PcbTraceRoutePointThroughPad,
-  layer: LayerRef,
-  side: "start" | "end",
-) {
+function getPadContact({
+  pad,
+  layer,
+  side,
+}: {
+  pad: PcbTraceRoutePointThroughPad
+  layer: LayerRef
+  side: "start" | "end"
+}) {
   if (pad.start_layer === layer && pad.end_layer === layer) return pad[side]
   if (pad.start_layer === layer) return pad.start
   if (pad.end_layer === layer) return pad.end
@@ -21,17 +25,21 @@ export function getTraceCopperSegment(
   a: PcbTraceRoutePoint,
   b: PcbTraceRoutePoint,
 ) {
+  if (a.route_type === "wire" && b.route_type === "wire" && a.layer !== b.layer)
+    return
+
   const wire =
     a.route_type === "wire" ? a : b.route_type === "wire" ? b : undefined
   if (!wire) return
-  if (a.route_type !== "through_pad" && b.route_type !== "through_pad") {
-    return { start: a, end: b, wire }
-  }
 
   const start =
-    a.route_type === "through_pad" ? getPadContact(a, wire.layer, "end") : a
+    a.route_type === "through_pad"
+      ? getPadContact({ pad: a, layer: wire.layer, side: "end" })
+      : a
   const end =
-    b.route_type === "through_pad" ? getPadContact(b, wire.layer, "start") : b
+    b.route_type === "through_pad"
+      ? getPadContact({ pad: b, layer: wire.layer, side: "start" })
+      : b
   if (!start || !end) return
   if (start.x === end.x && start.y === end.y) return
   return { start, end, wire }
