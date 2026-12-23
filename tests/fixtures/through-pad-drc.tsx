@@ -4,11 +4,7 @@ import type {
   PcbTraceRoutePointWire,
 } from "circuit-json"
 
-export async function renderThroughPadBoard({
-  explicitContacts = false,
-}: {
-  explicitContacts?: boolean
-} = {}) {
+export async function renderThroughPadBoard() {
   const circuit = new Circuit()
   // Offset H1 perpendicular to the 45° trace by its radius, half the wire and a 0.05 mm gap.
   const drillOffset = (0.5 + 0.1 + 0.05) / Math.SQRT2
@@ -60,11 +56,12 @@ export async function renderThroughPadBoard({
   )
   await circuit.renderUntilSettled()
 
-  // Hand-route the same copper through J1.2 with or without redundant wire points.
+  // Hand-route R1.2 to C1.2 through the copper ring of J1.2.
   const sourceTrace = circuit.db.source_trace.list()[0]!
-  const [r1, j1, c1] = sourceTrace.connected_source_port_ids.map(
-    (source_port_id) => circuit.db.pcb_port.getWhere({ source_port_id })!,
-  )
+  const [r1Id, j1Id, c1Id] = sourceTrace.connected_source_port_ids
+  const r1 = circuit.db.pcb_port.getWhere({ source_port_id: r1Id })!
+  const j1 = circuit.db.pcb_port.getWhere({ source_port_id: j1Id })!
+  const c1 = circuit.db.pcb_port.getWhere({ source_port_id: c1Id })!
   const pin = circuit.db.pcb_plated_hole.getWhere({
     pcb_port_id: j1.pcb_port_id,
   })!
@@ -91,13 +88,28 @@ export async function renderThroughPadBoard({
     end_layer: bottom.layer,
     width: top.width,
   }
-  const route = explicitContacts
-    ? [top, { ...top, ...pad.start }, pad, { ...bottom, ...pad.end }, bottom]
-    : [top, pad, bottom]
+  const components = [...circuit.getCircuitJson()]
   const board = circuit.children[0]!
   board.add(
-    new PcbTrace({ source_trace_id: sourceTrace.source_trace_id, route }),
+    new PcbTrace({
+      source_trace_id: sourceTrace.source_trace_id,
+      route: [top, pad, bottom],
+    }),
   )
   await circuit.renderUntilSettled()
-  return circuit.getCircuitJson()
+  const trace = circuit.db.pcb_trace.list()[0]!
+  // The control route goes around the notch and drills on this same board.
+  const incoming = [
+    top,
+    { ...top, y: 2.2 },
+    { ...top, x: -4.4, y: 1.6 },
+    { ...top, x: -1.6, y: 1.6 },
+  ]
+  const outgoing = [
+    { ...bottom, x: 1.6, y: -1.6 },
+    { ...bottom, x: 7, y: -1.6 },
+    { ...bottom, y: -4.6 },
+    bottom,
+  ]
+  return { components, trace, top, pad, bottom, incoming, outgoing }
 }
