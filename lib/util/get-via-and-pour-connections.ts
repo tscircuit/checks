@@ -2,14 +2,13 @@ import type { Polygon } from "@flatten-js/core"
 import { all_layers, type AnyCircuitElement, type PcbVia } from "circuit-json"
 import {
   circlePolygon,
-  getPlatedHolePolygon,
   getPourPolygon,
-  getSmtPadPolygon,
   getViaPolygon,
   getTraceSegmentPolygon,
 } from "@tscircuit/circuit-json-util"
 import type { Point } from "@tscircuit/math-utils"
 import Flatbush from "flatbush"
+import { getPadCopperPolygon } from "./get-pad-copper-polygon"
 import { getTraceCopperSegment } from "./get-trace-copper-segment"
 import { createCopperPolygonContactTester } from "../copper-pour-connectivity/create-copper-polygon-contact-tester"
 
@@ -106,24 +105,16 @@ export function getViaAndPourConnections(
       add(
         copper.pcb_port_id,
         [copper.layer],
-        getSmtPadPolygon(copper),
+        getPadCopperPolygon(copper),
         "smt_port",
       )
     } else if (copper.type === "pcb_plated_hole") {
       if (!copper.pcb_port_id) continue
-      // Centered offsets can be omitted or explicitly undefined in memory.
-      const pad = {
-        ...copper,
-        hole_offset_x:
-          "hole_offset_x" in copper ? (copper.hole_offset_x ?? 0) : 0,
-        hole_offset_y:
-          "hole_offset_y" in copper ? (copper.hole_offset_y ?? 0) : 0,
-      }
       add(
         copper.pcb_port_id,
         copper.layers,
-        getPlatedHolePolygon(
-          pad,
+        getPadCopperPolygon(
+          copper,
           copper.pcb_component_id
             ? components.get(copper.pcb_component_id)?.rotation
             : 0,

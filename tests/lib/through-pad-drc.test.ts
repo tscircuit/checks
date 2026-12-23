@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test"
 import type {
+  AnyCircuitElement,
   PcbBoard,
   PcbHole,
+  PcbPlatedHole,
   PcbSmtPad,
   PcbTrace,
   PcbTraceRoutePointThroughPad,
@@ -11,8 +13,10 @@ import {
   checkEachPcbTraceNonOverlapping,
   checkHoleTraceClearance,
   checkPcbTracesOutOfBoard,
+  checkTracesAreContiguous,
 } from "../../index"
 import { getTraceCopperSegment } from "lib/util/get-trace-copper-segment"
+import routedBoard from "../assets/repro-pcb-trace-missing-false-positive.json"
 
 const pad: PcbTraceRoutePointThroughPad = {
   route_type: "through_pad",
@@ -171,4 +175,37 @@ test("coincident wire points and pad contacts add no copper segment", () => {
   expect(getTraceCopperSegment(top, top)).toBeUndefined()
   expect(getTraceCopperSegment({ ...top, ...pad.start }, pad)).toBeUndefined()
   expect(getTraceCopperSegment(pad, { ...bottom, ...pad.end })).toBeUndefined()
+})
+
+test("a wire entirely inside the drill misses the unnamed pad's copper", () => {
+  const hole: PcbPlatedHole = {
+    type: "pcb_plated_hole",
+    pcb_plated_hole_id: "pcb_plated_hole_0",
+    shape: "circle",
+    x: 0,
+    y: 0,
+    layers: ["top", "bottom"],
+    outer_diameter: 1.5,
+    hole_diameter: 1,
+  }
+  const transition = {
+    ...pad,
+    pcb_plated_hole_id: hole.pcb_plated_hole_id,
+    start: { x: 0, y: 0 },
+    end: { x: 0.65, y: 0 },
+  }
+  const route = [{ ...top, x: -0.25 }, transition, bottom]
+  const errors = checkTracesAreContiguous([hole, { ...trace, route }])
+  expect(errors).toContainEqual(
+    expect.objectContaining({
+      message: "Incoming top wire does not touch unnamed through-hole pad",
+      center: transition.start,
+    }),
+  )
+})
+
+test("a route can terminate at its own pin inside the drill of J_XIAO_R.pin6", () => {
+  expect(checkTracesAreContiguous(routedBoard as AnyCircuitElement[])).toEqual(
+    [],
+  )
 })

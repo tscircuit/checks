@@ -1,4 +1,5 @@
 import {
+  getReadableNameForElementId,
   getReadableNameForPort as getReadableNameForPcbPort,
   getReadableNameForTrace as getReadableNameForPcbTrace,
 } from "lib/util/get-readable-names"
@@ -30,6 +31,11 @@ import {
 } from "circuit-json-to-connectivity-map"
 import { getLayersOfPcbElement } from "../util/getLayersOfPcbElement"
 import { endpointTouchesVia, getViaContactIndex } from "./via-contact-index"
+import {
+  createRoutePadContactContext,
+  getThroughPadGap,
+  type RoutePadContactContext,
+} from "./route-through-pad-connects-adjacent-wires"
 import {
   createRouteViaContactContext,
   routeViaConnectsAdjacentWires,
@@ -336,6 +342,7 @@ function checkTracesAreContiguous(
   } = {},
 ): PcbTraceError[] {
   const routeViaContext = createRouteViaContactContext(circuitJson)
+  let routePadContext: RoutePadContactContext | undefined
   const errors: PcbTraceError[] = getTracePortLayerMismatches(circuitJson).map(
     ({ trace, point, index, port, padLayers }) => ({
       type: "pcb_trace_error",
@@ -482,6 +489,33 @@ function checkTracesAreContiguous(
       const prevPoint = trace.route[i - 1]
       const currentPoint = trace.route[i]
       const nextPoint = trace.route[i + 1]
+
+      if (currentPoint.route_type === "through_pad") {
+        routePadContext ??= createRoutePadContactContext(circuitJson)
+        const gap = getThroughPadGap({ trace, index: i }, routePadContext)
+        if (!gap) continue
+        const { pcb_port_id, pcb_component_id } = gap.physicalPad
+        // Completely disconnected required ports are reported by the port check below.
+        if (
+          pcb_port_id &&
+          expectedPorts.some((port) => port.pcb_port_id === pcb_port_id) &&
+          !reachesPortThroughCopper(trace.pcb_trace_id, pcb_port_id)
+        )
+          continue
+        const padName = getReadableNameForElementId(circuitJson, gap.padId)
+        const direction = gap.side === "start" ? "Incoming" : "Outgoing"
+        errors.push({
+          type: "pcb_trace_error",
+          error_type: "pcb_trace_error",
+          message: `${direction} ${gap.layer} wire does not touch ${padName}`,
+          pcb_trace_id: trace.pcb_trace_id,
+          source_trace_id: trace.source_trace_id || `!${trace.pcb_trace_id}`,
+          pcb_trace_error_id: `misaligned_through_pad_${trace.pcb_trace_id}_${gap.padId}_${gap.side}`,
+          pcb_component_ids: pcb_component_id ? [pcb_component_id] : [],
+          pcb_port_ids: pcb_port_id ? [pcb_port_id] : [],
+          center: gap.center,
+        })
+      }
 
       if (currentPoint.route_type === "via") {
         const prevIsWire = prevPoint.route_type === "wire"

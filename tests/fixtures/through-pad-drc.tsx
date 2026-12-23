@@ -7,11 +7,15 @@ import type {
 export async function renderThroughPadBoard({
   explicitContacts = false,
   clear = false,
-  contactOffset = 0.45,
+  omitPadId = false,
+  startX = -0.45,
+  endX = 0.45,
 }: {
   explicitContacts?: boolean
   clear?: boolean
-  contactOffset?: number
+  omitPadId?: boolean
+  startX?: number
+  endX?: number
 } = {}) {
   const circuit = new Circuit()
   const notchBottom = clear ? 5 : 2
@@ -92,12 +96,12 @@ export async function renderThroughPadBoard({
     x: c1.x,
     y: c1.y,
   }
-  // The default contacts land on the 1.5 mm pad around the 1 mm drill.
+  // The route follows y = -x relative to J1.2. The default contacts land on its ring.
   const pad: PcbTraceRoutePointThroughPad = {
     route_type: "through_pad",
-    pcb_plated_hole_id: pin.pcb_plated_hole_id,
-    start: { x: pin.x - contactOffset, y: pin.y + contactOffset },
-    end: { x: pin.x + contactOffset, y: pin.y - contactOffset },
+    pcb_plated_hole_id: omitPadId ? undefined : pin.pcb_plated_hole_id,
+    start: { x: pin.x + startX, y: pin.y - startX },
+    end: { x: pin.x + endX, y: pin.y - endX },
     start_layer: top.layer,
     end_layer: bottom.layer,
     width: top.width,

@@ -4,7 +4,7 @@ import type {
   PcbTraceRoutePointThroughPad,
 } from "circuit-json"
 
-function getPadContact({
+export function getPadContact({
   pad,
   layer,
   side,
