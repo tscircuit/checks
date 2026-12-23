@@ -17,20 +17,23 @@ const courtyardTypes = new Set([
 export function checkPcbComponentsMissingCourtyard(
   circuitJson: AnyCircuitElement[],
 ): PcbComponentMissingCourtyardWarning[] {
-  const courtyardExemptSourceIds = new Set(
-    circuitJson.flatMap((element) => {
-      if (element.type === "source_manually_placed_via") {
-        return [element.source_manually_placed_via_id]
+  const courtyardExemptSourceIds = new Set<string>()
+  const sourceById = new Map<
+    string,
+    Extract<AnyCircuitElement, { type: "source_component" }>
+  >()
+  for (const element of circuitJson) {
+    if (element.type === "source_manually_placed_via") {
+      courtyardExemptSourceIds.add(element.source_manually_placed_via_id)
+    } else if (element.type === "source_component") {
+      if (!sourceById.has(element.source_component_id)) {
+        sourceById.set(element.source_component_id, element)
       }
-      if (
-        element.type === "source_component" &&
-        element.ftype === "simple_test_point"
-      ) {
-        return [element.source_component_id]
+      if (element.ftype === "simple_test_point") {
+        courtyardExemptSourceIds.add(element.source_component_id)
       }
-      return []
-    }),
-  )
+    }
+  }
   const componentIdsWithCourtyards = new Set(
     circuitJson
       .filter((element) => courtyardTypes.has(element.type))
@@ -53,16 +56,11 @@ export function checkPcbComponentsMissingCourtyard(
     )
     .map((component) => {
       const sourceComponent = component.source_component_id
-        ? circuitJson.find(
-            (element) =>
-              element.type === "source_component" &&
-              element.source_component_id === component.source_component_id,
-          )
+        ? sourceById.get(component.source_component_id)
         : undefined
-      const componentName =
-        sourceComponent?.type === "source_component"
-          ? sourceComponent.name
-          : getReadableNameForComponent(circuitJson, component.pcb_component_id)
+      const componentName = sourceComponent
+        ? sourceComponent.name
+        : getReadableNameForComponent(circuitJson, component.pcb_component_id)
 
       return {
         type: "pcb_component_missing_courtyard_warning" as const,
