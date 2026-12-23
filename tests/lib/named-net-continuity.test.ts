@@ -155,3 +155,64 @@ test("internal links can bridge islands without joining an unrelated pin", () =>
   })
   expect(check(elements)).toEqual([])
 })
+
+test("one multi-port source trace can have two isolated via stubs", async () => {
+  const elements = board().filter(
+    (e) => e.type !== "source_trace" || e.source_trace_id === "source_trace_0",
+  )
+  for (const e of elements) {
+    if (e.type === "source_trace")
+      e.connected_source_port_ids.push("source_port_1")
+    if (e.type === "pcb_trace") e.source_trace_id = "source_trace_0"
+  }
+
+  const errors = await runAllRoutingChecks(elements)
+  expect(errors).toHaveLength(1)
+  expect(errors[0]).toMatchObject({
+    type: "pcb_port_not_connected_error",
+    pcb_port_ids: ["pcb_port_0", "pcb_port_1"],
+  })
+  expect(errors[0]!.message).toContain("V3_3")
+  expect(check([...elements, pour(0, 22)])).toEqual([])
+})
+
+test("a net-to-net trace joins the logical net even without ports of its own", async () => {
+  const elements = board()
+  const second = elements.filter((e) => e.type === "source_trace")[1]!
+  second.connected_source_net_ids = ["source_net_1"]
+  elements.push(
+    {
+      type: "source_net",
+      source_net_id: "source_net_1",
+      name: "VCC",
+      member_source_group_ids: [],
+    },
+    {
+      type: "source_trace",
+      source_trace_id: "source_trace_link",
+      connected_source_port_ids: [],
+      connected_source_net_ids: ["source_net_0", "source_net_1"],
+    },
+  )
+
+  const errors = await runAllRoutingChecks(elements)
+  expect(errors).toHaveLength(1)
+  expect(errors[0]).toMatchObject({
+    type: "pcb_port_not_connected_error",
+    pcb_port_ids: ["pcb_port_0", "pcb_port_1"],
+  })
+  expect(containsCircuitJsonId(errors[0]!.message)).toBe(false)
+  expect(check([...elements, pour(0, 22)])).toEqual([])
+})
+
+test("multiple aliases of an unnamed net yield just one diagnostic", () => {
+  const elements = board(undefined, "source_net_0")
+  for (const e of elements) {
+    if (e.type === "source_trace")
+      e.connected_source_net_ids.push("source_net_1")
+  }
+  const errors = check(elements)
+  expect(errors).toHaveLength(1)
+  expect(errors[0]!.message).toContain("unnamed net")
+  expect(containsCircuitJsonId(errors[0]!.message)).toBe(false)
+})

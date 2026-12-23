@@ -16,6 +16,7 @@ import { addStartAndEndPortIdsIfMissing } from "./add-start-and-end-port-ids-if-
 import {
   findConnectedNetworks,
   getFullConnectivityMapFromCircuitJson,
+  getSourcePortConnectivityMapFromCircuitJson,
   type PcbConnectivityMap,
   type ConnectivityMap,
 } from "circuit-json-to-connectivity-map"
@@ -107,7 +108,26 @@ function checkEachPcbPortConnectedToPcbTraces(
     sourceNets.map((sourceNet) => [sourceNet.source_net_id, sourceNet.name]),
   )
 
-  const attachedPortsByNet = new Map<string, Set<PcbPort>>()
+  // Only the schematic can join net IDs. Using the full map here would
+  // also merge logically distinct nets that happen to touch on the PCB.
+  let sourceMap: ConnectivityMap | undefined
+  const attachedPortsByNet = new Map<
+    string,
+    { netId: string; ports: Set<PcbPort> }
+  >()
+  const collectPorts = (trace: SourceTrace, ports: PcbPort[]) => {
+    const netId = trace.connected_source_net_ids[0]
+    if (!netId) return
+    sourceMap ??= getSourcePortConnectivityMapFromCircuitJson(circuitJson)
+    // All net IDs on a source trace belong to the same logical network.
+    const key = sourceMap.getNetConnectedToId(netId) ?? netId
+    const group = attachedPortsByNet.get(key) ?? {
+      netId,
+      ports: new Set<PcbPort>(),
+    }
+    for (const port of ports) group.ports.add(port)
+    attachedPortsByNet.set(key, group)
+  }
 
   // Process each source trace
   for (const sourceTrace of sourceTraces) {
@@ -139,13 +159,7 @@ function checkEachPcbPortConnectedToPcbTraces(
               ),
             )
       if (reachesNet) {
-        // Port-to-net traces only prove local attachment. Compare their
-        // copper islands after collecting the other terminals of this net.
-        for (const netId of sourceTrace.connected_source_net_ids) {
-          const ports = attachedPortsByNet.get(netId) ?? new Set<PcbPort>()
-          ports.add(pcbPort)
-          attachedPortsByNet.set(netId, ports)
-        }
+        collectPorts(sourceTrace, [pcbPort])
       } else if (
         !getPourConnectivity().isPortConnectedToNet(
           pcbPort.pcb_port_id,
@@ -214,8 +228,10 @@ function checkEachPcbPortConnectedToPcbTraces(
       ),
     )
 
-    if (
-      pcbTraceIds.length === 0 &&
+    if (pcbTraceIds.length > 0) {
+      // Separate stubs can share a source trace without sharing copper.
+      collectPorts(sourceTrace, pcbPortsInTrace)
+    } else if (
       !getPourConnectivity().arePortsConnected(
         pcbPortsInTrace.map((port) => port.pcb_port_id),
       )
@@ -243,7 +259,7 @@ function checkEachPcbPortConnectedToPcbTraces(
 
   const copper = pcbConnectivityMap.connMap
   let aliases: Map<string, string> | undefined
-  for (const [netId, ports] of attachedPortsByNet) {
+  for (const { netId, ports } of attachedPortsByNet.values()) {
     if (ports.size < 2) continue
     const portIds = Array.from(ports, (port) => port.pcb_port_id)
     if (
