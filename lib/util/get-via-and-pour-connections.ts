@@ -8,9 +8,12 @@ import {
 } from "@tscircuit/circuit-json-util"
 import type { Point } from "@tscircuit/math-utils"
 import Flatbush from "flatbush"
-import { getPadCopperPolygon } from "./get-pad-copper-polygon"
+import { getLayersOfPcbElement } from "./getLayersOfPcbElement"
+import {
+  createCopperContactContext,
+  getPadCopperPolygon,
+} from "./get-pad-copper-polygon"
 import { getTraceCopperSegment } from "./get-trace-copper-segment"
-import { createCopperPolygonContactTester } from "../copper-pour-connectivity/create-copper-polygon-contact-tester"
 
 type Conductor = {
   id: string
@@ -43,9 +46,8 @@ export function getViaAndPourConnections(
     return []
   const conductors: Conductor[] = []
   const connections: string[][] = []
-  const scale = 1e6
-  const tolerance = 1e-7 * scale
-  const touches = createCopperPolygonContactTester(tolerance)
+  const context = createCopperContactContext(circuit)
+  const { scale, tolerance, touches } = context
   const add = (
     id: string,
     layers: string[],
@@ -77,11 +79,6 @@ export function getViaAndPourConnections(
     return polygon
   }
   const vias = circuit.filter((e) => e.type === "pcb_via")
-  const components = new Map(
-    circuit
-      .filter((e) => e.type === "pcb_component")
-      .map((e) => [e.pcb_component_id, e]),
-  )
   const board = circuit.find((e) => e.type === "pcb_board")
   const stack = [
     "top",
@@ -101,25 +98,16 @@ export function getViaAndPourConnections(
       )
       if (copper.pcb_trace_id)
         connections.push([copper.pcb_via_id, copper.pcb_trace_id])
-    } else if (copper.type === "pcb_smtpad" && copper.pcb_port_id) {
-      add(
-        copper.pcb_port_id,
-        [copper.layer],
-        getPadCopperPolygon(copper),
-        "smt_port",
-      )
-    } else if (copper.type === "pcb_plated_hole") {
+    } else if (
+      copper.type === "pcb_smtpad" ||
+      copper.type === "pcb_plated_hole"
+    ) {
       if (!copper.pcb_port_id) continue
       add(
         copper.pcb_port_id,
-        copper.layers,
-        getPadCopperPolygon(
-          copper,
-          copper.pcb_component_id
-            ? components.get(copper.pcb_component_id)?.rotation
-            : 0,
-        ),
-        "plated_port",
+        getLayersOfPcbElement(copper),
+        getPadCopperPolygon(copper, context),
+        copper.type === "pcb_smtpad" ? "smt_port" : "plated_port",
       )
     } else if (copper.type === "pcb_copper_pour") {
       add(
