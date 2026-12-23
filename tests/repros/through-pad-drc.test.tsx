@@ -129,6 +129,12 @@ test("through-pad DRC with and without explicit wire points at J1.2", async () =
     expect.stringContaining("too close to board edge"),
   ])
   expect(errors).toEqual(expandedErrors)
+  // Check the reported locations independently of the SVG renderer.
+  expect(errors).toMatchObject([
+    { center: { x: 2.5, y: -2.5 } }, // H2
+    { center: { x: 5, y: -5 } }, // nearest point on the trace to H1
+    { center: { x: -2.725, y: 2.725 } }, // midpoint of the wire crossing the notch
+  ])
 
   await expect(
     convertCircuitJsonToPcbSvg([...compact, ...errors], {
@@ -142,19 +148,23 @@ test("through-pad DRC with and without explicit wire points at J1.2", async () =
   ).toMatchSvgSnapshot(import.meta.path)
 })
 
-test("moving the notch and drills clear leaves a connected trace", async () => {
-  const board = await renderBoard("compact", { clear: true })
-  expect(await runAllPlacementChecks(board)).toEqual([])
-  expect(await runAllRoutingChecks(board)).toEqual([])
-})
-
-test("referencing J1.2 cannot bridge a gap to its copper ring", async () => {
-  const board = await renderBoard("compact", {
-    clear: true,
-    contactOffset: 0.75,
+for (const route of ["compact", "expanded"] as const) {
+  test(`${route} route stays connected when the notch and drills move clear`, async () => {
+    const board = await renderBoard(route, { clear: true })
+    expect(await runAllPlacementChecks(board)).toEqual([])
+    expect(await runAllRoutingChecks(board)).toEqual([])
   })
-  const errors = await runAllRoutingChecks(board)
-  expect(errors.map((error) => error.message)).toEqual([
-    expect.stringContaining("missing a connection to through-hole pad J1.pin2"),
-  ])
-})
+
+  test(`${route} route must touch the copper ring even when it references J1.2`, async () => {
+    const board = await renderBoard(route, {
+      clear: true,
+      contactOffset: 0.75,
+    })
+    const errors = await runAllRoutingChecks(board)
+    expect(errors.map((error) => error.message)).toEqual([
+      expect.stringContaining(
+        "missing a connection to through-hole pad J1.pin2",
+      ),
+    ])
+  })
+}
