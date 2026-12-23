@@ -1,10 +1,5 @@
 import type { Polygon } from "@flatten-js/core"
-import {
-  all_layers,
-  type AnyCircuitElement,
-  type PcbVia,
-  type PcbTraceRoutePoint,
-} from "circuit-json"
+import { all_layers, type AnyCircuitElement, type PcbVia } from "circuit-json"
 import {
   circlePolygon,
   getPlatedHolePolygon,
@@ -13,18 +8,15 @@ import {
   getViaPolygon,
   getTraceSegmentPolygon,
 } from "@tscircuit/circuit-json-util"
+import type { Point } from "@tscircuit/math-utils"
 import Flatbush from "flatbush"
+import { getTraceCopperSegment } from "./get-trace-copper-segment"
 import { createCopperPolygonContactTester } from "../copper-pour-connectivity/create-copper-polygon-contact-tester"
 
 type Conductor = {
   id: string
   layers: string[]
-  geometry:
-    | { polygon: Polygon }
-    | {
-        start: Extract<PcbTraceRoutePoint, { route_type: "wire" }>
-        end: Extract<PcbTraceRoutePoint, { route_type: "wire" }>
-      }
+  geometry: { polygon: Polygon } | { start: Point; end: Point; width: number }
   box: { xmin: number; ymin: number; xmax: number; ymax: number }
   kind: "via" | "pour" | "plated_port" | "smt_port" | "wire"
   via?: PcbVia
@@ -79,11 +71,8 @@ export function getViaAndPourConnections(
     if ("polygon" in conductor.geometry) return conductor.geometry.polygon
     let polygon = polygonCache.get(conductor)
     if (!polygon) {
-      const { start, end } = conductor.geometry
-      polygon = getTraceSegmentPolygon(start, end, start.width).scale(
-        scale,
-        scale,
-      )
+      const { start, end, width } = conductor.geometry
+      polygon = getTraceSegmentPolygon(start, end, width).scale(scale, scale)
       polygonCache.set(conductor, polygon)
     }
     return polygon
@@ -153,34 +142,41 @@ export function getViaAndPourConnections(
       for (let i = 0; i < copper.route.length; i++) {
         const a = copper.route[i],
           b = copper.route[i + 1]
-        if (
-          a.route_type === "wire" &&
-          b?.route_type === "wire" &&
-          a.layer === b.layer &&
-          (a.x !== b.x || a.y !== b.y)
-        ) {
-          if (a.width > 0) {
-            const radius = a.width / 2
+        if (a.route_type !== "via") {
+          if (!b || b.route_type === "via") continue
+          if (
+            a.route_type === "wire" &&
+            b.route_type === "wire" &&
+            a.layer !== b.layer
+          )
+            continue
+          const segment = getTraceCopperSegment(a, b)
+          if (!segment) continue
+          const { start, end, wire } = segment
+          if (start.x === end.x && start.y === end.y) continue
+          const { layer, width } = wire
+          if (width > 0) {
+            const radius = width / 2
             conductors.push({
               id: copper.pcb_trace_id,
-              layers: [a.layer],
-              geometry: { start: a, end: b },
+              layers: [layer],
+              geometry: { start, end, width },
               box: {
-                xmin: (Math.min(a.x, b.x) - radius) * scale,
-                ymin: (Math.min(a.y, b.y) - radius) * scale,
-                xmax: (Math.max(a.x, b.x) + radius) * scale,
-                ymax: (Math.max(a.y, b.y) + radius) * scale,
+                xmin: (Math.min(start.x, end.x) - radius) * scale,
+                ymin: (Math.min(start.y, end.y) - radius) * scale,
+                xmax: (Math.max(start.x, end.x) + radius) * scale,
+                ymax: (Math.max(start.y, end.y) + radius) * scale,
               },
               kind: "wire",
             })
           } else {
             add(
               copper.pcb_trace_id,
-              [a.layer],
-              getTraceSegmentPolygon(a, b, a.width),
+              [layer],
+              getTraceSegmentPolygon(start, end, width),
             )
           }
-        } else if (a.route_type === "via") {
+        } else {
           // A materialized via is authoritative (especially for blind/buried spans).
           if (
             vias.some(
