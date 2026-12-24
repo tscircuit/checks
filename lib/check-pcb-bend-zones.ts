@@ -58,6 +58,10 @@ export function checkPcbBendRadius(
       board.thickness <= 0 ||
       typeof board.num_layers !== "number" ||
       !Number.isFinite(board.num_layers) ||
+      board.num_layers <= 0 ||
+      typeof bend.bend_angle !== "number" ||
+      !Number.isFinite(bend.bend_angle) ||
+      Math.abs(bend.bend_angle) <= GEOMETRY_EPSILON ||
       !Number.isFinite(bend.bend_radius)
     )
       continue

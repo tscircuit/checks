@@ -98,6 +98,20 @@ test("checkPcbBendRadius flags bends tighter than IPC-2223 layer-count minimums"
     ]),
   ).toEqual([])
 
+  // Non-positive layer counts and flat (0-angle) bends are skipped
+  expect(
+    checkPcbBendRadius([
+      makeBoard({ num_layers: 0, thickness: 0.12 }),
+      makeBend({ bend_radius: 0.05 }),
+    ]),
+  ).toEqual([])
+  expect(
+    checkPcbBendRadius([
+      makeBoard({ num_layers: 2, thickness: 0.12 }),
+      makeBend({ bend_radius: 0.05, bend_angle: 0 }),
+    ]),
+  ).toEqual([])
+
   // Non-flex board reports "board" rather than "flex board"
   const rigidErrors = checkPcbBendRadius([
     makeBoard({ material: "fr4", num_layers: 2, thickness: 1.6 }),
