@@ -87,47 +87,60 @@ test("audio-player VBUS trace clears the circular keepout", async () => {
   expect(rectangleErrors).toHaveLength(1)
   expect(rectangleErrors[0]!.message).toContain("gap: 0.007mm")
 
+  const closest = pointToSegmentClosestPoint(keepout.center, start, end)
+  const centerDistance = keepout.radius + actualGap + traceWidth / 2
+  const gapPoint = (offset: number) => ({
+    x:
+      keepout.center.x +
+      ((closest.x - keepout.center.x) * (keepout.radius + offset)) /
+        centerDistance,
+    y:
+      keepout.center.y +
+      ((closest.y - keepout.center.y) * (keepout.radius + offset)) /
+        centerDistance,
+  })
+  const middle = gapPoint(actualGap / 2)
+  expect(strictErrors[0]!.center?.x).toBeCloseTo(middle.x, 6)
+  expect(strictErrors[0]!.center?.y).toBeCloseTo(middle.y, 6)
+  const inner = gapPoint(0)
+  const outer = gapPoint(actualGap)
+
   const annotations: AnyCircuitElement[] = [
     {
-      type: "pcb_note_rect",
-      pcb_note_rect_id: "keepout_bounds_annotation",
-      center: keepout.center,
-      width: keepout.radius * 2,
-      height: keepout.radius * 2,
+      type: "pcb_note_line",
+      pcb_note_line_id: "trace_to_keepout_gap",
+      x1: inner.x,
+      y1: inner.y,
+      x2: outer.x,
+      y2: outer.y,
       layer: "top",
-      stroke_width: 0.008,
-      is_filled: false,
-      has_stroke: true,
-      is_stroke_dashed: true,
-      color: "#666666",
+      stroke_width: 0.012,
+      color: "#00756a",
     },
     ...[
-      { text: "Pocket audio player: J1 VBUS", y: 29.8 },
+      { text: "J1 VBUS and circular keepout", y: 29.45 },
       {
-        text: `Required gap: ${minClearance.toFixed(3)} mm | actual: ${actualGap.toFixed(3)} mm`,
-        y: 29.55,
+        text: `Actual ${actualGap.toFixed(3)} mm | Required ${minClearance.toFixed(3)} mm`,
+        y: 27.15,
       },
-      { text: "Dashed box: square keepout for comparison", y: 27.05 },
-      { text: "Circle passes | square fails", y: 26.85 },
     ].map(({ text, y }) => ({
       type: "pcb_note_text" as const,
       pcb_note_text_id: `note_${y}`,
       text,
-      anchor_position: { x: -22.9, y },
+      anchor_position: { x: keepout.center.x, y },
       anchor_alignment: "center" as const,
       font: "tscircuit2024" as const,
-      font_size: 0.12,
+      font_size: 0.1,
       layer: "top" as const,
       color: "#174477",
     })),
   ]
-  // The dashed rectangle is a documentation note, not another checked keepout.
   await expect(
     convertCircuitJsonToPcbSvg([...circuitJson, ...annotations, ...errors], {
       width: 1000,
       height: 820,
       layer: "top",
-      viewport: { minX: -25, maxX: -20.8, minY: 26.6, maxY: 30.1 },
+      viewport: { minX: -25.11, maxX: -21.71, minY: 26.9, maxY: 29.7 },
       backgroundColor: "white",
       showPcbNotes: true,
       shouldDrawErrors: true,
@@ -218,23 +231,6 @@ test("audio-player VBUS trace clears the circular keepout", async () => {
     })),
   ]
 
-  const closest = pointToSegmentClosestPoint(keepout.center, start, end)
-  const centerDistance = keepout.radius + actualGap + traceWidth / 2
-  const gapPoint = (offset: number) => ({
-    x:
-      keepout.center.x +
-      ((closest.x - keepout.center.x) * (keepout.radius + offset)) /
-        centerDistance,
-    y:
-      keepout.center.y +
-      ((closest.y - keepout.center.y) * (keepout.radius + offset)) /
-        centerDistance,
-  })
-  const middle = gapPoint(actualGap / 2)
-  expect(strictErrors[0]!.center?.x).toBeCloseTo(middle.x, 6)
-  expect(strictErrors[0]!.center?.y).toBeCloseTo(middle.y, 6)
-  const inner = gapPoint(0)
-  const outer = gapPoint(actualGap)
   const labels: AnyCircuitElement[] = [
     ...[
       { text: "J1 USB-C", x: -24.93, y: 28.85 },
