@@ -36,6 +36,12 @@ import {
   getBoardDrcValue,
   getPcbBoard,
 } from "lib/drc-defaults"
+import {
+  buildNetTraceClearanceLookup,
+  getPairRequiredTraceClearance,
+  getTraceNetCandidateIds,
+  getViaSpannedLayers,
+} from "lib/util/get-net-trace-clearance-map"
 import { getLayersOfPcbElement } from "../util/getLayersOfPcbElement"
 import { getClosestPointBetweenSegmentAndBounds } from "./getClosestPointBetweenSegmentAndBounds"
 import { getClosestPointBetweenSegments } from "./getClosestPointBetweenSegments"
@@ -74,6 +80,10 @@ export function checkEachPcbTraceNonOverlapping(
   minClearance ??=
     getBoardDrcValue(board, "min_trace_to_pad_edge_clearance") ??
     DEFAULT_TRACE_MARGIN
+  const netTraceClearanceLookup = buildNetTraceClearanceLookup(
+    circuitJson,
+    connMap,
+  )
 
   const pcbTraces = cju(circuitJson).pcb_trace.list()
   const pcbTraceSegments = pcbTraces.flatMap((pcbTrace) => {
@@ -185,18 +195,26 @@ export function checkEachPcbTraceNonOverlapping(
   const errorIds = new Set<string>()
 
   // For each segment, check it if overlaps with anything collidable
+  const traceSearchMargin = Math.max(
+    minClearance,
+    netTraceClearanceLookup.maxDeclaredClearance,
+  )
   for (const segmentA of pcbTraceSegments) {
     const requiredMargin = minClearance
     const bounds = getCollidableBounds(segmentA)
     const nearbyObjects = spatialIndex.getObjectsInBounds(
       bounds,
-      requiredMargin + segmentA.thickness / 2,
+      traceSearchMargin + segmentA.thickness / 2,
     )
     if (segmentA.x1 === segmentA.x2 && segmentA.y1 === segmentA.y2) continue
 
     for (const obj of nearbyObjects) {
-      // ignore obstacles not on the trace's layer (except vias)
-      if (!getLayersOfPcbElement(obj).includes(segmentA.layer)) {
+      // ignore obstacles not on the trace's layer (respecting spanned via barrels)
+      const objLayers =
+        obj.type === "pcb_via"
+          ? getViaSpannedLayers(obj, board)
+          : getLayersOfPcbElement(obj)
+      if (!objLayers.includes(segmentA.layer)) {
         continue
       }
       if (
@@ -228,7 +246,13 @@ export function checkEachPcbTraceNonOverlapping(
           ) -
           segmentA.thickness / 2 -
           segmentB.thickness / 2
-        if (gap > minClearance - EPSILON) continue
+        const requiredTraceClearance = getPairRequiredTraceClearance({
+          baseClearance: minClearance,
+          lookup: netTraceClearanceLookup,
+          idsA: getTraceNetCandidateIds(segmentA._pcbTrace),
+          idsB: getTraceNetCandidateIds(segmentB._pcbTrace),
+        })
+        if (gap > requiredTraceClearance - EPSILON) continue
 
         const pcb_trace_error_id = `overlap_${segmentA.pcb_trace_id}_${segmentB.pcb_trace_id}`
         const pcb_trace_error_id_reverse = `overlap_${segmentB.pcb_trace_id}_${segmentA.pcb_trace_id}`
