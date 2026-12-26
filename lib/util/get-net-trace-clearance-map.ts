@@ -161,23 +161,50 @@ export function resolveNetTraceClearance(
   return resolved
 }
 
-export function getPairRequiredTraceClearance({
-  baseClearance,
-  lookup,
-  idsA,
-  idsB,
-}: {
-  baseClearance: number
-  lookup: NetTraceClearanceLookup
-  idsA: readonly (string | undefined)[]
-  idsB: readonly (string | undefined)[]
-}): number {
-  if (lookup.maxDeclaredClearance === 0) return baseClearance
-  return Math.max(
-    baseClearance,
-    resolveNetTraceClearance(lookup, idsA),
-    resolveNetTraceClearance(lookup, idsB),
-  )
+export type NetTraceClearanceResolver = {
+  maxDeclaredClearance: number
+  /** Effective net clearance (mm) for a trace, memoized per pcb_trace_id. */
+  getTraceClearance: (trace: PcbTrace | undefined) => number
+  /** Effective net clearance (mm) for a pad/via, memoized per element ID. */
+  getElementClearance: (
+    elementId: string,
+    getCandidateIds: () => readonly (string | undefined)[],
+  ) => number
+}
+
+/**
+ * Wraps a lookup with per-element memoization so clearance checks resolve each
+ * trace/pad/via at most once. When no net declares `min_trace_clearance`, every
+ * call returns 0 without walking routes or building candidate ID lists.
+ */
+export function createNetTraceClearanceResolver(
+  lookup: NetTraceClearanceLookup,
+): NetTraceClearanceResolver {
+  const clearanceByTraceId = new Map<string, number>()
+  const clearanceByElementId = new Map<string, number>()
+
+  return {
+    maxDeclaredClearance: lookup.maxDeclaredClearance,
+    getTraceClearance: (trace) => {
+      if (lookup.maxDeclaredClearance === 0 || !trace) return 0
+      const cached = clearanceByTraceId.get(trace.pcb_trace_id)
+      if (cached !== undefined) return cached
+      const resolved = resolveNetTraceClearance(
+        lookup,
+        getTraceNetCandidateIds(trace),
+      )
+      clearanceByTraceId.set(trace.pcb_trace_id, resolved)
+      return resolved
+    },
+    getElementClearance: (elementId, getCandidateIds) => {
+      if (lookup.maxDeclaredClearance === 0) return 0
+      const cached = clearanceByElementId.get(elementId)
+      if (cached !== undefined) return cached
+      const resolved = resolveNetTraceClearance(lookup, getCandidateIds())
+      clearanceByElementId.set(elementId, resolved)
+      return resolved
+    },
+  }
 }
 
 /**

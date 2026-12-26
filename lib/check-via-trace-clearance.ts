@@ -14,8 +14,7 @@ import {
 import { EPSILON, getBoardDrcValue, getPcbBoard } from "lib/drc-defaults"
 import {
   buildNetTraceClearanceLookup,
-  getPairRequiredTraceClearance,
-  getTraceNetCandidateIds,
+  createNetTraceClearanceResolver,
   getViaNetCandidateIds,
   getViaSpannedLayers,
 } from "lib/util/get-net-trace-clearance-map"
@@ -54,13 +53,12 @@ export function checkViaTraceClearance(
     getBoardDrcValue(board, "min_trace_to_pad_edge_clearance") ??
     jlcMinTolerances.min_trace_to_pad_edge_clearance
   connMap ??= getFullConnectivityMapFromCircuitJson(circuitJson)
-  const netTraceClearanceLookup = buildNetTraceClearanceLookup(
-    circuitJson,
-    connMap,
+  const netTraceClearance = createNetTraceClearanceResolver(
+    buildNetTraceClearanceLookup(circuitJson, connMap),
   )
   const searchClearance = Math.max(
     minClearance!,
-    netTraceClearanceLookup.maxDeclaredClearance,
+    netTraceClearance.maxDeclaredClearance,
   )
   const errors = new Map<
     string,
@@ -110,12 +108,13 @@ export function checkViaTraceClearance(
         continue
       }
       if (overlappingPairIds.has(pairId)) continue
-      const requiredClearance = getPairRequiredTraceClearance({
-        baseClearance: minClearance!,
-        lookup: netTraceClearanceLookup,
-        idsA: getTraceNetCandidateIds(segment._pcbTrace),
-        idsB: getViaNetCandidateIds(via),
-      })
+      const requiredClearance = Math.max(
+        minClearance!,
+        netTraceClearance.getTraceClearance(segment._pcbTrace),
+        netTraceClearance.getElementClearance(via.pcb_via_id, () =>
+          getViaNetCandidateIds(via),
+        ),
+      )
       if (gap + EPSILON >= requiredClearance) continue
 
       const nextError: PcbViaTraceClearanceError = {

@@ -12,8 +12,7 @@ import { SpatialObjectIndex } from "lib/data-structures/SpatialIndex"
 import { EPSILON, getBoardDrcValue, getPcbBoard } from "lib/drc-defaults"
 import {
   buildNetTraceClearanceLookup,
-  getPairRequiredTraceClearance,
-  getTraceNetCandidateIds,
+  createNetTraceClearanceResolver,
 } from "lib/util/get-net-trace-clearance-map"
 import { getLayersOfPcbElement } from "lib/util/getLayersOfPcbElement"
 import {
@@ -41,13 +40,12 @@ export function checkPadTraceClearance(
     getBoardDrcValue(board, "min_trace_to_pad_edge_clearance") ??
     jlcMinTolerances.min_trace_to_pad_edge_clearance
   connMap ??= getFullConnectivityMapFromCircuitJson(circuitJson)
-  const netTraceClearanceLookup = buildNetTraceClearanceLookup(
-    circuitJson,
-    connMap,
+  const netTraceClearance = createNetTraceClearanceResolver(
+    buildNetTraceClearanceLookup(circuitJson, connMap),
   )
   const searchClearance = Math.max(
     minClearance!,
-    netTraceClearanceLookup.maxDeclaredClearance,
+    netTraceClearance.maxDeclaredClearance,
   )
   const spatialIndex = new SpatialObjectIndex<PadElement>({
     objects: pads,
@@ -79,12 +77,14 @@ export function checkPadTraceClearance(
         continue
       }
       if (overlappingPairIds.has(pairId)) continue
-      const requiredClearance = getPairRequiredTraceClearance({
-        baseClearance: minClearance!,
-        lookup: netTraceClearanceLookup,
-        idsA: getTraceNetCandidateIds(segment._pcbTrace),
-        idsB: [padId, pad.pcb_port_id],
-      })
+      const requiredClearance = Math.max(
+        minClearance!,
+        netTraceClearance.getTraceClearance(segment._pcbTrace),
+        netTraceClearance.getElementClearance(padId, () => [
+          padId,
+          pad.pcb_port_id,
+        ]),
+      )
       if (gap + EPSILON >= requiredClearance) continue
 
       const nextError: PcbPadTraceClearanceError = {

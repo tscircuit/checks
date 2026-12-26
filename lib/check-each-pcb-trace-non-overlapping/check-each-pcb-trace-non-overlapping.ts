@@ -38,8 +38,7 @@ import {
 } from "lib/drc-defaults"
 import {
   buildNetTraceClearanceLookup,
-  getPairRequiredTraceClearance,
-  getTraceNetCandidateIds,
+  createNetTraceClearanceResolver,
   getViaSpannedLayers,
 } from "lib/util/get-net-trace-clearance-map"
 import { getLayersOfPcbElement } from "../util/getLayersOfPcbElement"
@@ -80,9 +79,8 @@ export function checkEachPcbTraceNonOverlapping(
   minClearance ??=
     getBoardDrcValue(board, "min_trace_to_pad_edge_clearance") ??
     DEFAULT_TRACE_MARGIN
-  const netTraceClearanceLookup = buildNetTraceClearanceLookup(
-    circuitJson,
-    connMap,
+  const netTraceClearance = createNetTraceClearanceResolver(
+    buildNetTraceClearanceLookup(circuitJson, connMap),
   )
 
   const pcbTraces = cju(circuitJson).pcb_trace.list()
@@ -197,7 +195,7 @@ export function checkEachPcbTraceNonOverlapping(
   // For each segment, check it if overlaps with anything collidable
   const traceSearchMargin = Math.max(
     minClearance,
-    netTraceClearanceLookup.maxDeclaredClearance,
+    netTraceClearance.maxDeclaredClearance,
   )
   for (const segmentA of pcbTraceSegments) {
     const requiredMargin = minClearance
@@ -246,12 +244,11 @@ export function checkEachPcbTraceNonOverlapping(
           ) -
           segmentA.thickness / 2 -
           segmentB.thickness / 2
-        const requiredTraceClearance = getPairRequiredTraceClearance({
-          baseClearance: minClearance,
-          lookup: netTraceClearanceLookup,
-          idsA: getTraceNetCandidateIds(segmentA._pcbTrace),
-          idsB: getTraceNetCandidateIds(segmentB._pcbTrace),
-        })
+        const requiredTraceClearance = Math.max(
+          minClearance,
+          netTraceClearance.getTraceClearance(segmentA._pcbTrace),
+          netTraceClearance.getTraceClearance(segmentB._pcbTrace),
+        )
         if (gap > requiredTraceClearance - EPSILON) continue
 
         const pcb_trace_error_id = `overlap_${segmentA.pcb_trace_id}_${segmentB.pcb_trace_id}`
