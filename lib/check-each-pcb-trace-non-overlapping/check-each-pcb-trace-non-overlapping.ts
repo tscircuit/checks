@@ -48,6 +48,21 @@ import { getPcbPortIdsConnectedToTraces } from "./getPcbPortIdsConnectedToTraces
 
 type PcbComponentConnectionElement = PcbPort | PcbSmtPad | PcbPlatedHole
 
+const GAP_TIE_EPSILON = 1e-12
+
+const isWorseViolation = (nextGap: number, currentGap: number): boolean => {
+  const nextIsOverlap = isTraceObstacleOverlap(nextGap)
+  const currentIsOverlap = isTraceObstacleOverlap(currentGap)
+  if (nextIsOverlap !== currentIsOverlap) return nextIsOverlap
+  return nextGap < currentGap - GAP_TIE_EPSILON
+}
+
+type RecordedDiagnostic = {
+  index: number
+  gap: number
+  primaryTraceId?: string
+}
+
 const getPcbComponentConnectionElementId = (
   element: PcbComponentConnectionElement,
 ): string => {
@@ -182,7 +197,27 @@ export function checkEachPcbTraceNonOverlapping(
     return `PCB trace ${traceName} is too close to ${otherName} (gap: ${gap.toFixed(3)}mm)`
   }
 
-  const errorIds = new Set<string>()
+  const recordedByKey = new Map<string, RecordedDiagnostic>()
+
+  const upsertDiagnostic = (
+    key: string,
+    gap: number,
+    diagnostic: PcbTraceError | PcbKeepoutOverlapWarning,
+    primaryTraceId?: string,
+  ) => {
+    const existing = recordedByKey.get(key)
+    if (existing) {
+      errors[existing.index] = diagnostic
+      existing.gap = gap
+      return
+    }
+    recordedByKey.set(key, {
+      index: errors.length,
+      gap,
+      primaryTraceId,
+    })
+    errors.push(diagnostic)
+  }
 
   // For each segment, check it if overlaps with anything collidable
   for (const segmentA of pcbTraceSegments) {
@@ -230,30 +265,46 @@ export function checkEachPcbTraceNonOverlapping(
           segmentB.thickness / 2
         if (gap > minClearance - EPSILON) continue
 
-        const pcb_trace_error_id = `overlap_${segmentA.pcb_trace_id}_${segmentB.pcb_trace_id}`
-        const pcb_trace_error_id_reverse = `overlap_${segmentB.pcb_trace_id}_${segmentA.pcb_trace_id}`
-        if (errorIds.has(pcb_trace_error_id)) continue
-        if (errorIds.has(pcb_trace_error_id_reverse)) continue
+        const pairKey =
+          segmentA.pcb_trace_id < segmentB.pcb_trace_id
+            ? `trace:${segmentA.pcb_trace_id}\0${segmentB.pcb_trace_id}`
+            : `trace:${segmentB.pcb_trace_id}\0${segmentA.pcb_trace_id}`
+        const existing = recordedByKey.get(pairKey)
+        if (existing && !isWorseViolation(gap, existing.gap)) continue
 
-        errorIds.add(pcb_trace_error_id)
-        errors.push({
-          type: "pcb_trace_error",
-          error_type: "pcb_trace_error",
-          message: constructErrorMessage(
-            getReadableName(segmentA.pcb_trace_id),
-            getReadableName(segmentB.pcb_trace_id),
-            gap,
-          ),
-          pcb_trace_id: segmentA.pcb_trace_id,
-          source_trace_id: "",
-          pcb_trace_error_id,
-          pcb_component_ids: [],
-          center: getClosestPointBetweenSegments(segmentA, segmentB),
-          pcb_port_ids: getPcbPortIdsConnectedToTraces([
-            segmentA._pcbTrace,
-            segmentB._pcbTrace,
-          ]),
-        })
+        const primaryTrace =
+          existing?.primaryTraceId === segmentB.pcb_trace_id
+            ? segmentB._pcbTrace
+            : segmentA._pcbTrace
+        const otherTrace =
+          existing?.primaryTraceId === segmentB.pcb_trace_id
+            ? segmentA._pcbTrace
+            : segmentB._pcbTrace
+        const pcb_trace_error_id = `overlap_${primaryTrace.pcb_trace_id}_${otherTrace.pcb_trace_id}`
+
+        upsertDiagnostic(
+          pairKey,
+          gap,
+          {
+            type: "pcb_trace_error",
+            error_type: "pcb_trace_error",
+            message: constructErrorMessage(
+              getReadableName(primaryTrace.pcb_trace_id),
+              getReadableName(otherTrace.pcb_trace_id),
+              gap,
+            ),
+            pcb_trace_id: primaryTrace.pcb_trace_id,
+            source_trace_id: "",
+            pcb_trace_error_id,
+            pcb_component_ids: [],
+            center: getClosestPointBetweenSegments(segmentA, segmentB),
+            pcb_port_ids: getPcbPortIdsConnectedToTraces([
+              primaryTrace,
+              otherTrace,
+            ]),
+          },
+          primaryTrace.pcb_trace_id,
+        )
         continue
       }
 
@@ -275,9 +326,10 @@ export function checkEachPcbTraceNonOverlapping(
         if (!isTraceObstacleOverlap(gap)) continue
 
         const pcb_trace_error_id = `overlap_${segmentA.pcb_trace_id}_${primaryObjId}`
-        if (errorIds.has(pcb_trace_error_id)) continue
-        errorIds.add(pcb_trace_error_id)
-        errors.push({
+        const key = `obstacle:${segmentA.pcb_trace_id}\0${primaryObjId}`
+        const existing = recordedByKey.get(key)
+        if (existing && !isWorseViolation(gap, existing.gap)) continue
+        upsertDiagnostic(key, gap, {
           type: "pcb_trace_error",
           error_type: "pcb_trace_error",
           message: constructErrorMessage(
@@ -309,9 +361,10 @@ export function checkEachPcbTraceNonOverlapping(
         )
         if (!isTraceObstacleOverlap(gap)) continue
         const pcb_trace_error_id = `overlap_${segmentA.pcb_trace_id}_${primaryObjId}`
-        if (errorIds.has(pcb_trace_error_id)) continue
-        errorIds.add(pcb_trace_error_id)
-        errors.push({
+        const key = `obstacle:${segmentA.pcb_trace_id}\0${primaryObjId}`
+        const existing = recordedByKey.get(key)
+        if (existing && !isWorseViolation(gap, existing.gap)) continue
+        upsertDiagnostic(key, gap, {
           type: "pcb_trace_error",
           error_type: "pcb_trace_error",
           message: constructErrorMessage(
@@ -340,10 +393,11 @@ export function checkEachPcbTraceNonOverlapping(
         segmentA.thickness / 2
       if (gap + EPSILON < requiredMargin) {
         const pcb_trace_error_id = `overlap_${segmentA.pcb_trace_id}_${primaryObjId}`
-        if (errorIds.has(pcb_trace_error_id)) continue
-        errorIds.add(pcb_trace_error_id)
+        const key = `obstacle:${segmentA.pcb_trace_id}\0${primaryObjId}`
+        const existing = recordedByKey.get(key)
+        if (existing && !isWorseViolation(gap, existing.gap)) continue
         if (obj.type === "pcb_keepout" && obj.warning_only) {
-          errors.push({
+          upsertDiagnostic(key, gap, {
             type: "pcb_keepout_overlap_warning",
             warning_type: "pcb_keepout_overlap_warning",
             pcb_keepout_overlap_warning_id: `pcb_keepout_overlap_warning_${pcb_trace_error_id}`,
@@ -359,7 +413,7 @@ export function checkEachPcbTraceNonOverlapping(
           })
           continue
         }
-        errors.push({
+        upsertDiagnostic(key, gap, {
           type: "pcb_trace_error",
           error_type: "pcb_trace_error",
           message: constructErrorMessage(
