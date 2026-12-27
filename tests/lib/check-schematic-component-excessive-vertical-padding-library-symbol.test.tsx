@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { convertCircuitJsonToSchematicSvg } from "circuit-to-svg"
 import { checkSchematicComponentExcessiveVerticalPadding } from "lib/check-schematic-component-excessive-vertical-padding"
 import { Circuit } from "tscircuit"
 
@@ -30,4 +31,7 @@ test("does not warn about padding inside a library symbol", async () => {
   expect(checkSchematicComponentExcessiveVerticalPadding(circuitJson)).toEqual(
     [],
   )
+  expect(
+    convertCircuitJsonToSchematicSvg(circuitJson, { grid: true }),
+  ).toMatchSvgSnapshot(import.meta.path, "vertical-mosfet-symbol")
 })
