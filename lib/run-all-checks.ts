@@ -1,4 +1,3 @@
-import { checkPhysicalCopperConnectivity } from "./check-physical-copper-connectivity"
 import { checkPcbBoardSupport } from "./check-pcb-board-support"
 import { checkPcbTraceStyle } from "./check-pcb-trace-style"
 import { checkPcbRoutingConstraints } from "./check-pcb-routing-constraints"
@@ -48,7 +47,8 @@ import { checkSchematicPlacement } from "./check-schematic-placement"
 import { checkSourceTracesHavePcbTraces } from "./check-source-traces-have-pcb-traces"
 import { checkTestPointAccessibility } from "./check-testpoint-accessibility"
 import { checkPcbTracesOutOfBoard } from "./check-trace-out-of-board/checkTraceOutOfBoard"
-import { checkTracesAreContiguous } from "./check-traces-are-contiguous/check-traces-are-contiguous"
+import { checkPhysicalCopperConnectivity } from "./check-physical-copper-connectivity"
+import { checkTraceEndpointsAndVias } from "./check-traces-are-contiguous/check-traces-are-contiguous"
 import { checkTwoTerminalSwitchContactsOnDifferentNets } from "./check-two-terminal-switch-contacts-on-different-nets"
 import { checkViaPadClearance } from "./check-via-pad-clearance"
 import { checkViaTraceClearance } from "./check-via-trace-clearance"
@@ -119,7 +119,6 @@ export async function runAllRoutingChecks(circuitJson: AnyCircuitElement[]) {
   // Infer endpoint IDs before taking connectivity snapshots. Keep these maps
   // local to this pass so edits to the same circuit array cannot leave stale data.
   addStartAndEndPortIdsIfMissing(circuitJson)
-  const physicalErrors = checkPhysicalCopperConnectivity(circuitJson)
   const connectivity = {
     connMap: getFullConnectivityMapFromCircuitJson(circuitJson),
     pcbConnectivityMap: createIndexedPcbConnectivityMap(circuitJson),
@@ -146,13 +145,8 @@ export async function runAllRoutingChecks(circuitJson: AnyCircuitElement[]) {
     ...checkViaPadClearance(circuitJson, connectivity),
     ...checkSameNetViaSpacing(circuitJson, connectivity),
     ...checkDifferentNetViaSpacing(circuitJson, connectivity),
-    ...checkTracesAreContiguous(circuitJson, {
-      ...connectivity,
-      physicalTraceErrors: physicalErrors.filter(
-        (e) => e.type === "pcb_trace_error",
-      ),
-    }),
-    ...physicalErrors.filter((e) => e.type === "pcb_port_not_connected_error"),
+    ...checkTraceEndpointsAndVias(circuitJson, connectivity),
+    ...checkPhysicalCopperConnectivity(circuitJson),
     ...checkDanglingTraces(circuitJson, connectivity),
     ...checkPcbTracesOutOfBoard(circuitJson),
   ]

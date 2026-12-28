@@ -1,13 +1,10 @@
 import type {
   AnyCircuitElement,
-  PcbPort,
   PcbPortNotConnectedError,
   PcbTraceError,
 } from "circuit-json"
-import {
-  ConnectivityMap,
-  findConnectedNetworks,
-} from "circuit-json-to-connectivity-map"
+import { getFullConnectivityMapFromCircuitJson } from "circuit-json-to-connectivity-map"
+import { getPrimaryId } from "@tscircuit/circuit-json-util"
 import {
   buildPhysicalCopperGraph,
   hasCopperTransition,
@@ -21,86 +18,67 @@ import {
 
 type CopperError = PcbTraceError | PcbPortNotConnectedError
 
-/** Use source declarations alone to determine intended membership. Including
- * PCB traces here would let an accidental short redefine the source nets. */
-function sourceNetResolver(circuit: AnyCircuitElement[]) {
+// Source declarations specify the intended net. Physical contact must never
+// change that net membership, even if there is a short on the PCB.
+function sourceNets(circuit: AnyCircuitElement[]) {
   const sources = circuit.filter((e) => e.type === "source_trace")
-  const intent = new ConnectivityMap(
-    findConnectedNetworks(
-      sources.map((t) => [
-        t.source_trace_id,
-        ...(t.connected_source_port_ids ?? []),
-        ...(t.connected_source_net_ids ?? []),
-      ]),
-    ),
-  )
-  const names = new Map<string, string>()
-  for (const t of sources) {
-    const group = intent.getNetConnectedToId(t.source_trace_id)
-    const first = t.connected_source_net_ids?.[0]
-    if (group && first && !names.has(group)) names.set(group, first)
+  const intent = getFullConnectivityMapFromCircuitJson(sources)
+  const netFor = new Map<string, string>()
+  for (const trace of sources) {
+    const net = trace.connected_source_net_ids?.[0]
+    if (!net || netFor.has(net)) continue
+    const group = intent.getNetConnectedToId(net)
+    if (group)
+      for (const id of intent.getIdsConnectedToNet(group)) netFor.set(id, net)
   }
-  return (id?: string) => {
-    const group = id && intent.getNetConnectedToId(id)
-    return group ? names.get(group) : undefined
-  }
+  return netFor
 }
 
-function getRoutedPortIslands(
+function getPortIslands(
   circuit: AnyCircuitElement[],
   graph: ReturnType<typeof buildPhysicalCopperGraph>,
 ) {
-  // Distinct pads sharing a port ID are not a bridge between layers.
-  const islandsByPort = new Map<string, Set<string>>()
+  const { map, routedIslands } = graph
+  // Pads sharing a port ID may be on different islands. Only group a port
+  // when its routed landings agree. Unrouted ports have a separate check.
+  const landing = new Map<string, string | null>()
   for (const pad of circuit) {
-    if (
-      (pad.type !== "pcb_smtpad" && pad.type !== "pcb_plated_hole") ||
-      !pad.pcb_port_id
-    )
-      continue
-    const island = graph.map.getNetConnectedToId(
-      pad.type === "pcb_smtpad" ? pad.pcb_smtpad_id : pad.pcb_plated_hole_id,
-    )
-    if (!island || !graph.routedIslands.has(island)) continue
-    const islands = islandsByPort.get(pad.pcb_port_id) ?? new Set<string>()
-    islands.add(island)
-    islandsByPort.set(pad.pcb_port_id, islands)
+    if (pad.type !== "pcb_smtpad" && pad.type !== "pcb_plated_hole") continue
+    const id = pad.pcb_port_id
+    const island = map.getNetConnectedToId(getPrimaryId(pad))
+    if (!id || !island || !routedIslands.has(island)) continue
+    if (landing.has(id) && landing.get(id) !== island) landing.set(id, null)
+    else landing.set(id, island)
   }
-  return islandsByPort
+  return landing
 }
 
 function checkBoard(circuit: AnyCircuitElement[]): CopperError[] {
   const traces = circuit.filter((e) => e.type === "pcb_trace")
   if (!traces.length) return []
-  const netFor = sourceNetResolver(circuit)
-  const required = new Map<string, PcbPort[]>()
-  for (const port of circuit) {
-    if (port.type !== "pcb_port") continue
-    const net = netFor(port.source_port_id)
-    if (!net) continue
-    const members = required.get(net) ?? []
-    members.push(port)
-    required.set(net, members)
-  }
-  // The graph models constant-width strokes. An unmodeled taper may
-  // legitimately join islands that appear separate without it.
+  const netFor = sourceNets(circuit)
+  const ports = Map.groupBy(
+    circuit.filter((e) => e.type === "pcb_port"),
+    (p) => netFor.get(p.source_port_id),
+  )
+  ports.delete(undefined)
+  // A taper omitted by the fixed-width graph could join two islands.
   for (const trace of traces) {
-    if (trace.route_thickness_mode !== "interpolated") continue
-    const net = netFor(trace.source_trace_id)
-    if (net) required.delete(net)
+    if (trace.route_thickness_mode === "interpolated")
+      ports.delete(netFor.get(trace.source_trace_id ?? ""))
   }
   if (
     !traces.some(hasCopperTransition) &&
-    ![...required.values()].some((ports) => ports.length > 1)
+    ![...ports.values()].some((group) => group.length > 1)
   )
     return []
+
   const graph = buildPhysicalCopperGraph(circuit)
-  const islandsByPort = getRoutedPortIslands(circuit, graph)
   const errors: CopperError[] = []
-  const reported = new Map<string, PcbTraceError>()
-  for (const { trace, index, from, to, center } of graph.breaks) {
-    const net = netFor(trace.source_trace_id)
-    const label = net
+  const located = new Map<string, PcbTraceError>()
+  for (const { trace, index, center, from, to } of graph.breaks) {
+    const net = netFor.get(trace.source_trace_id ?? "")
+    const name = net
       ? `Net [${getReadableNameForElementId(circuit, net)}]`
       : `Trace [${getReadableNameForTrace(circuit, trace.pcb_trace_id)}]`
     const error: PcbTraceError = {
@@ -110,30 +88,22 @@ function checkBoard(circuit: AnyCircuitElement[]): CopperError[] {
       pcb_trace_id: trace.pcb_trace_id,
       source_trace_id: trace.source_trace_id ?? `!${trace.pcb_trace_id}`,
       center,
-      pcb_port_ids: [],
       pcb_component_ids: [],
-      message: `${label} has disconnected copper at the ${from} to ${to} transition.`,
+      pcb_port_ids: [],
+      message: `${name} has disconnected copper at the ${from} to ${to} transition.`,
     }
-    if (net) reported.set(net, error)
+    if (net) located.set(net, error)
     errors.push(error)
   }
 
-  for (const [net, members] of required) {
-    if (members.length < 2) continue
-    const groups = new Map<string, PcbPort[]>()
-    for (const port of members) {
-      const islands = islandsByPort.get(port.pcb_port_id)
-      // A port without any routed copper already has a missing-port check.
-      // If it has several landings, don't assign one island arbitrarily.
-      if (islands?.size !== 1) continue
-      const [island] = islands
-      const group = groups.get(island) ?? []
-      group.push(port)
-      groups.set(island, group)
-    }
+  if (!ports.size) return errors
+  const landing = getPortIslands(circuit, graph)
+  for (const [net, members] of ports) {
+    if (!net || members.length < 2) continue
+    const routed = members.filter((p) => landing.get(p.pcb_port_id))
+    const groups = Map.groupBy(routed, (p) => landing.get(p.pcb_port_id))
     if (groups.size < 2) continue
     const islands = [...groups.values()]
-    const terminals = islands.flat()
     const names = islands
       .map((group) =>
         group
@@ -141,21 +111,18 @@ function checkBoard(circuit: AnyCircuitElement[]): CopperError[] {
           .join(", "),
       )
       .join(" | ")
+    const components = routed
+      .map((p) => p.pcb_component_id)
+      .filter((id): id is string => !!id)
     const refs = {
-      pcb_port_ids: terminals.map((p) => p.pcb_port_id),
-      pcb_component_ids: [
-        ...new Set(
-          terminals.flatMap((p) =>
-            p.pcb_component_id ? [p.pcb_component_id] : [],
-          ),
-        ),
-      ],
+      pcb_port_ids: islands.flat().map((p) => p.pcb_port_id),
+      pcb_component_ids: [...new Set(components)],
     }
-    // Prefer a located break over a second net-wide report of the same fault.
-    const located = reported.get(net)
-    if (located) {
-      Object.assign(located, refs)
-      located.message += ` Separate groups: ${names}.`
+    // Enrich the located error instead of reporting the same fault twice.
+    const error = located.get(net)
+    if (error) {
+      Object.assign(error, refs)
+      error.message += ` Separate groups: ${names}.`
       continue
     }
     errors.push({
@@ -169,24 +136,17 @@ function checkBoard(circuit: AnyCircuitElement[]): CopperError[] {
   return errors
 }
 
-/** Check single-layer runs and routed named-net islands using physical
- * copper contact, independently of declared endpoint and via owner IDs. */
 export function checkPhysicalCopperConnectivity(
   circuit: AnyCircuitElement[],
 ): CopperError[] {
-  const boards = circuit.filter((e) => e.type === "pcb_board")
-  if (boards.length < 2) return checkBoard(circuit)
-  const owner = getBoardOwnerResolver(circuit)
-  const groups = new Map<string | undefined, AnyCircuitElement[]>()
-  const logical = circuit.filter((e) => e.type.startsWith("source_"))
-  for (const element of circuit) {
-    if (!element.type.startsWith("pcb_")) continue
-    const id = owner(element)
-    const group = groups.get(id) ?? []
-    group.push(element)
-    groups.set(id, group)
-  }
-  return [...groups.values()].flatMap((group) =>
-    checkBoard([...logical, ...group]),
+  if (circuit.filter((e) => e.type === "pcb_board").length < 2)
+    return checkBoard(circuit)
+  const sources = circuit.filter((e) => e.type.startsWith("source_"))
+  const boards = Map.groupBy(
+    circuit.filter((e) => e.type.startsWith("pcb_")),
+    getBoardOwnerResolver(circuit),
+  )
+  return [...boards.values()].flatMap((board) =>
+    checkBoard([...sources, ...board]),
   )
 }

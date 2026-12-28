@@ -39,24 +39,10 @@ type Conductor = {
  */
 export function getViaAndPourConnections(
   circuit: AnyCircuitElement[],
+  { physicalOnly = false }: { physicalOnly?: boolean } = {},
 ): string[][] {
-  return getCopperConnections(circuit, "via-and-pour")
-}
-
-/** The physical pass receives single-layer runs with distinct IDs. Only
- * shared copper can join those runs, even when their parent trace is the same.
- */
-export function getPhysicalCopperConnections(circuit: AnyCircuitElement[]) {
-  return getCopperConnections(circuit, "physical")
-}
-
-function getCopperConnections(
-  circuit: AnyCircuitElement[],
-  mode: "via-and-pour" | "physical",
-): string[][] {
-  const physical = mode === "physical"
   if (
-    !physical &&
+    !physicalOnly &&
     !circuit.some(
       (e) =>
         e.type === "pcb_via" ||
@@ -106,7 +92,7 @@ function getCopperConnections(
   }
   const vias = circuit.filter((e) => e.type === "pcb_via")
   const viaPolygon = (via: PcbVia) =>
-    physical && via.hole_diameter > 0
+    physicalOnly && via.hole_diameter > 0
       ? getViaPolygon(via, via.outer_diameter, via.hole_diameter)
       : circlePolygon(via, via.outer_diameter / 2)
   const components = new Map(
@@ -125,20 +111,15 @@ function getCopperConnections(
   for (const copper of circuit) {
     if (copper.type === "pcb_via") {
       add(copper.pcb_via_id, copper.layers, viaPolygon(copper), "via", copper)
-      if (!physical && copper.pcb_trace_id)
+      if (!physicalOnly && copper.pcb_trace_id)
         connections.push([copper.pcb_via_id, copper.pcb_trace_id])
-    } else if (
-      copper.type === "pcb_smtpad" &&
-      (physical || copper.pcb_port_id)
-    ) {
-      add(
-        physical ? copper.pcb_smtpad_id : copper.pcb_port_id!,
-        [copper.layer],
-        getSmtPadPolygon(copper),
-        "smt_port",
-      )
+    } else if (copper.type === "pcb_smtpad") {
+      const id = physicalOnly ? copper.pcb_smtpad_id : copper.pcb_port_id
+      if (!id) continue
+      add(id, [copper.layer], getSmtPadPolygon(copper), "smt_port")
     } else if (copper.type === "pcb_plated_hole") {
-      if (!physical && !copper.pcb_port_id) continue
+      const id = physicalOnly ? copper.pcb_plated_hole_id : copper.pcb_port_id
+      if (!id) continue
       // Centered offsets can be omitted or explicitly undefined in memory.
       const pad = {
         ...copper,
@@ -154,7 +135,7 @@ function getCopperConnections(
         Reflect.deleteProperty(pad, "outer_height")
       }
       add(
-        physical ? copper.pcb_plated_hole_id : copper.pcb_port_id!,
+        id,
         copper.layers,
         getPlatedHolePolygon(
           pad,
@@ -208,7 +189,7 @@ function getCopperConnections(
           if (
             vias.some(
               (v) =>
-                (physical || v.pcb_trace_id === copper.pcb_trace_id) &&
+                (physicalOnly || v.pcb_trace_id === copper.pcb_trace_id) &&
                 Math.hypot(v.x - a.x, v.y - a.y) < 1e-9,
             )
           )
@@ -226,7 +207,7 @@ function getCopperConnections(
             layers: stack.slice(Math.min(from, to), Math.max(from, to) + 1),
           } as PcbVia
           add(
-            physical ? via.pcb_via_id : copper.pcb_trace_id,
+            physicalOnly ? via.pcb_via_id : copper.pcb_trace_id,
             via.layers,
             viaPolygon(via),
             "via",
@@ -243,7 +224,7 @@ function getCopperConnections(
   }
   index.finish()
   for (const [i, a] of conductors.entries()) {
-    if (!physical && (a.kind === "wire" || a.kind === "smt_port")) continue
+    if (!physicalOnly && (a.kind === "wire" || a.kind === "smt_port")) continue
     let annulus: Polygon | undefined
     const box = a.box
     for (const j of index.search(
@@ -253,13 +234,10 @@ function getCopperConnections(
       box.ymax + tolerance,
     )) {
       const b = conductors[j]
-      if (physical) {
-        if (
-          j > i &&
-          a.id !== b.id &&
-          a.layers.some((layer) => b.layers.includes(layer)) &&
-          touches(getPolygon(a), getPolygon(b))
-        )
+      if (a.id === b.id || !a.layers.some((l) => b.layers.includes(l))) continue
+      // The split-run graph considers every physical pair exactly once.
+      if (physicalOnly) {
+        if (j > i && touches(getPolygon(a), getPolygon(b)))
           connections.push([a.id, b.id])
         continue
       }
@@ -267,10 +245,7 @@ function getCopperConnections(
         (a.kind === "plated_port" && b.kind !== "wire") ||
         b.kind === "plated_port" ||
         (b.kind === "smt_port" && a.kind !== "via") ||
-        i === j ||
-        a.id === b.id ||
-        ((b.kind === "via" || b.kind === "pour") && j < i) ||
-        !a.layers.some((l) => b.layers.includes(l))
+        ((b.kind === "via" || b.kind === "pour") && j < i)
       )
         continue
       // A pad must touch the annulus on its own layer. Copper entirely

@@ -7,38 +7,13 @@ import {
   ConnectivityMap,
   findConnectedNetworks,
 } from "circuit-json-to-connectivity-map"
-import { getPhysicalCopperConnections } from "../util/get-via-and-pour-connections"
+import { getViaAndPourConnections } from "../util/get-via-and-pour-connections"
 
 type Wire = Extract<PcbTraceRoutePoint, { route_type: "wire" }>
-type Transition = {
-  trace: PcbTrace
-  index: number
-  center: { x: number; y: number }
-  from: string
-  to: string
-  before: string
-  after: string
-}
 
-// A compact leg runs up to the entrance or away from the exit. The marker
-// itself draws no copper between those points. Use the adjacent wire width.
-function legEnd(
-  wire: Wire,
-  marker: PcbTraceRoutePoint | undefined,
-  entering: boolean,
-): Wire | undefined {
-  if (!marker || marker.route_type === "wire") return
-  if (marker.route_type === "via") {
-    if (wire.layer !== (entering ? marker.from_layer : marker.to_layer)) return
-    return { ...wire, x: marker.x, y: marker.y }
-  }
-  if (wire.layer !== (entering ? marker.start_layer : marker.end_layer)) return
-  return { ...wire, ...(entering ? marker.start : marker.end) }
-}
-
-export function hasCopperTransition(trace: PcbTrace) {
-  return trace.route.some((point, i) => {
-    const prev = trace.route[i - 1]
+export function hasCopperTransition({ route }: PcbTrace) {
+  return route.some((point, i) => {
+    const prev = route[i - 1]
     return (
       point.route_type === "through_pad" ||
       (point.route_type === "wire" &&
@@ -48,72 +23,93 @@ export function hasCopperTransition(trace: PcbTrace) {
   })
 }
 
-/** Give every continuous single-layer run a separate identity. All routes
- * must be split before testing any one of them: a second broken route must
- * never act as an alternate path. Keep the input circuit untouched. */
+// Compact routes omit the wire point at the pad or via. Extend only the
+// adjacent stroke, using its width. No copper is drawn through the marker.
+function legEnd(
+  wire: Wire,
+  marker: PcbTraceRoutePoint | undefined,
+  entering: boolean,
+) {
+  if (!marker || marker.route_type === "wire") return
+  if (marker.route_type === "via") {
+    if (wire.layer === (entering ? marker.from_layer : marker.to_layer))
+      return { ...wire, x: marker.x, y: marker.y }
+  } else if (
+    wire.layer === (entering ? marker.start_layer : marker.end_layer)
+  ) {
+    return { ...wire, ...(entering ? marker.start : marker.end) }
+  }
+}
+
+function* wireRuns({ route }: PcbTrace) {
+  for (let i = 0; i < route.length; i++) {
+    const first = route[i]
+    if (first.route_type !== "wire") continue
+    const start = i
+    const points = [first]
+    while (i + 1 < route.length) {
+      const next = route[i + 1]
+      if (next.route_type !== "wire" || next.layer !== first.layer) break
+      points.push(next)
+      i++
+    }
+    const incoming = legEnd(first, route[start - 1], false)
+    const outgoing = legEnd(points.at(-1)!, route[i + 1], true)
+    if (incoming) points.unshift(incoming)
+    if (outgoing) points.push(outgoing)
+    // Ignore duplicate points without joining across the skipped run.
+    if (points.some((p) => p.x !== first.x || p.y !== first.y))
+      yield { start, end: i, points }
+  }
+}
+
+/** Each run must reach the next through actual copper, possibly by way
+ * of another trace. Split all traces before asking about any one path. */
 export function buildPhysicalCopperGraph(circuit: AnyCircuitElement[]) {
   const copper: AnyCircuitElement[] = []
-  const transitions: Transition[] = []
-  const runs: string[] = []
+  const transitions = []
   for (const trace of circuit) {
     if (trace.type !== "pcb_trace") {
       copper.push(trace)
       continue
     }
     if (trace.route_thickness_mode === "interpolated") continue
-    const route = trace.route
-    // Preserve route-only vias for the shared barrel geometry resolver.
-    const vias = route.filter((p) => p.route_type === "via")
+    const vias = trace.route.filter((p) => p.route_type === "via")
+    if (!vias.length && !hasCopperTransition(trace)) {
+      copper.push(trace)
+      continue
+    }
     if (vias.length) copper.push({ ...trace, route: vias })
-    let previousRun: string | undefined
-    for (let i = 0; i < route.length; i++) {
-      const first = route[i]
-      if (first.route_type !== "wire") continue
-      const start = i
-      const left = legEnd(first, route[i - 1], false)
-      const points: Wire[] = left ? [left, first] : [first]
-      while (i + 1 < route.length) {
-        const next = route[i + 1]
-        if (next.route_type !== "wire" || next.layer !== first.layer) break
-        points.push(next)
-        i++
-      }
-      const right = legEnd(points.at(-1)!, route[i + 1], true)
-      if (right) points.push(right)
-      // A duplicated coordinate is not a stroke or a flashed pad.
-      const hasStroke = points.some(
-        (p, j) => j > 0 && (p.x !== points[j - 1].x || p.y !== points[j - 1].y),
-      )
-      const id = `run:${runs.length}`
-      const marker = route[start - 1]
-      const prev =
-        marker?.route_type === "through_pad" ? route[start - 2] : marker
-      if (hasStroke && previousRun && prev?.route_type === "wire") {
-        const through = marker.route_type === "through_pad"
-        const a = through ? marker.start : prev
-        const b = through ? marker.end : first
+    let previous: { id: string; last: Wire; end: number } | undefined
+    for (const { start, end, points } of wireRuns(trace)) {
+      const id = `${trace.pcb_trace_id}:${start}`
+      copper.push({ ...trace, pcb_trace_id: id, route: points })
+      const marker = trace.route[start - 1]
+      // Explicit vias have their own layer-span check.
+      const through = marker?.route_type === "through_pad"
+      const index = through ? start - 1 : start
+      if (previous && previous.end === index - 1) {
+        const a = through ? marker.start : previous.last
+        const b = through ? marker.end : points[0]
         transitions.push({
           trace,
-          index: through ? start - 1 : start,
+          index,
           center: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
-          from: prev.layer,
-          to: first.layer,
-          before: previousRun,
+          from: previous.last.layer,
+          to: points[0].layer,
+          before: previous.id,
           after: id,
         })
       }
-      previousRun = hasStroke ? id : undefined
-      if (!hasStroke) continue
-      runs.push(id)
-      copper.push({ ...trace, pcb_trace_id: id, route: points })
+      previous = { id, end, last: points.at(-1)! }
     }
   }
-  const contacts = getPhysicalCopperConnections(copper)
+  const contacts = getViaAndPourConnections(copper, { physicalOnly: true })
   const map = new ConnectivityMap(findConnectedNetworks(contacts))
   const routedIslands = new Set(
-    runs
-      .map((id) => map.getNetConnectedToId(id))
-      .filter((id) => id !== undefined),
+    copper
+      .filter((e) => e.type === "pcb_trace")
+      .map((t) => map.getNetConnectedToId(t.pcb_trace_id)),
   )
   return {
     map,
