@@ -339,7 +339,7 @@ export const getTraceSegments = (
   })
 }
 
-export type TraceClearanceObstacle = PadElement | PcbVia
+export type TraceClearanceObstacle = CopperClearanceElement
 
 const getCenterBetweenCopperEdges = ({
   tracePoint,
