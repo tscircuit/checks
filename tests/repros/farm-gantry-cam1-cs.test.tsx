@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import { Circuit } from "@tscircuit/core"
 import { convertCircuitJsonToPcbSvg } from "circuit-to-svg"
+import { checkTracesAreContiguous } from "lib/check-traces-are-contiguous/check-traces-are-contiguous"
 import { runAllRoutingChecks } from "lib/run-all-checks"
 import FarmGantryCam1Cs from "../fixtures/farm-gantry-cam1-cs"
 
@@ -38,7 +39,7 @@ async function render(connected: boolean) {
     shouldDrawRatsNest: false,
     includeVersion: false,
   })
-  return { errors, svg, gap, board, handoff }
+  return { errors, svg, gap, board, handoff, json }
 }
 
 test("CAM1_CS reports the isolated pull-up at the inner2 to top transition", async () => {
@@ -54,6 +55,15 @@ test("CAM1_CS reports the isolated pull-up at the inner2 to top transition", asy
     }),
   ])
   expect(open.errors[0].message).toContain("J102.GP17, J103.nCS | R101.pin1")
+})
+
+test("an unnamed through-pad open does not expose internal IDs", async () => {
+  const { json } = await render(false)
+  const traces = json.filter((e) => e.type === "pcb_trace")
+  const errors = checkTracesAreContiguous(traces)
+  expect(errors.map((error) => error.message)).toContain(
+    "Trace [unnamed trace] has disconnected copper at the inner2 to top transition.",
+  )
 })
 
 test("CAM1_CS through-pad gap and connected control", async () => {

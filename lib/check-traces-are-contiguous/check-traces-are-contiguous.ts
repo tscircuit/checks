@@ -1,5 +1,4 @@
-import { checkPhysicalCopperConnectivity } from "../check-physical-copper-connectivity"
-import { hasCopperTransition } from "./physical-copper-graph"
+import { checkThroughPadConnections } from "./check-through-pad-connections"
 import {
   getReadableNameForPort as getReadableNameForPcbPort,
   getReadableNameForTrace as getReadableNameForPcbTrace,
@@ -327,7 +326,7 @@ function getMissingConnectionErrorCenter({
       }
 }
 
-export function checkTraceEndpointsAndVias(
+function checkTracesAreContiguous(
   circuitJson: AnyCircuitElement[],
   {
     connMap,
@@ -390,6 +389,12 @@ export function checkTraceEndpointsAndVias(
     )
     return viaContactIndex
   }
+  errors.push(
+    ...checkThroughPadConnections(circuitJson, {
+      pcbTraces,
+      getFullConnectivityMap,
+    }),
+  )
   const checkedSourceTraceIds = new Set<string>()
 
   for (const pad of pcbSmtPads) {
@@ -729,16 +734,4 @@ export function checkTraceEndpointsAndVias(
   return errors
 }
 
-export function checkTracesAreContiguous(
-  circuit: AnyCircuitElement[],
-  options?: Parameters<typeof checkTraceEndpointsAndVias>[1],
-): PcbTraceError[] {
-  const errors = checkTraceEndpointsAndVias(circuit, options)
-  if (!circuit.some((e) => e.type === "pcb_trace" && hasCopperTransition(e)))
-    return errors
-  return errors.concat(
-    checkPhysicalCopperConnectivity(circuit).filter(
-      (e) => e.type === "pcb_trace_error",
-    ),
-  )
-}
+export { checkTracesAreContiguous }

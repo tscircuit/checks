@@ -30,6 +30,12 @@ type Conductor = {
   via?: PcbVia
 }
 
+function viaPolygon(via: PcbVia, physicalOnly: boolean) {
+  return physicalOnly && via.hole_diameter > 0
+    ? getViaPolygon(via, via.outer_diameter, via.hole_diameter)
+    : circlePolygon(via, via.outer_diameter / 2)
+}
+
 /** Add physical barrel/pour edges in board-world mm. Logical net membership
  * never joins copper; holes in pours and the emitted via layer span are retained.
  * Wire/wire intersections remain handled by the existing trace index.
@@ -91,10 +97,6 @@ export function getViaAndPourConnections(
     return polygon
   }
   const vias = circuit.filter((e) => e.type === "pcb_via")
-  const viaPolygon = (via: PcbVia) =>
-    physicalOnly && via.hole_diameter > 0
-      ? getViaPolygon(via, via.outer_diameter, via.hole_diameter)
-      : circlePolygon(via, via.outer_diameter / 2)
   const components = new Map(
     circuit
       .filter((e) => e.type === "pcb_component")
@@ -110,7 +112,13 @@ export function getViaAndPourConnections(
   ]
   for (const copper of circuit) {
     if (copper.type === "pcb_via") {
-      add(copper.pcb_via_id, copper.layers, viaPolygon(copper), "via", copper)
+      add(
+        copper.pcb_via_id,
+        copper.layers,
+        viaPolygon(copper, physicalOnly),
+        "via",
+        copper,
+      )
       if (!physicalOnly && copper.pcb_trace_id)
         connections.push([copper.pcb_via_id, copper.pcb_trace_id])
     } else if (copper.type === "pcb_smtpad") {
@@ -130,7 +138,7 @@ export function getViaAndPourConnections(
       }
       // Imported rectangular pads can also carry redundant pill bounds.
       // The polygon helper dispatches on outer_width before reading shape.
-      if ("rect_pad_width" in pad && "rect_pad_height" in pad) {
+      if (physicalOnly && "rect_pad_width" in pad && "rect_pad_height" in pad) {
         Reflect.deleteProperty(pad, "outer_width")
         Reflect.deleteProperty(pad, "outer_height")
       }
@@ -209,7 +217,7 @@ export function getViaAndPourConnections(
           add(
             physicalOnly ? via.pcb_via_id : copper.pcb_trace_id,
             via.layers,
-            viaPolygon(via),
+            viaPolygon(via, physicalOnly),
             "via",
             via,
           )

@@ -47,8 +47,7 @@ import { checkSchematicPlacement } from "./check-schematic-placement"
 import { checkSourceTracesHavePcbTraces } from "./check-source-traces-have-pcb-traces"
 import { checkTestPointAccessibility } from "./check-testpoint-accessibility"
 import { checkPcbTracesOutOfBoard } from "./check-trace-out-of-board/checkTraceOutOfBoard"
-import { checkPhysicalCopperConnectivity } from "./check-physical-copper-connectivity"
-import { checkTraceEndpointsAndVias } from "./check-traces-are-contiguous/check-traces-are-contiguous"
+import { checkTracesAreContiguous } from "./check-traces-are-contiguous/check-traces-are-contiguous"
 import { checkTwoTerminalSwitchContactsOnDifferentNets } from "./check-two-terminal-switch-contacts-on-different-nets"
 import { checkViaPadClearance } from "./check-via-pad-clearance"
 import { checkViaTraceClearance } from "./check-via-trace-clearance"
@@ -145,8 +144,7 @@ export async function runAllRoutingChecks(circuitJson: AnyCircuitElement[]) {
     ...checkViaPadClearance(circuitJson, connectivity),
     ...checkSameNetViaSpacing(circuitJson, connectivity),
     ...checkDifferentNetViaSpacing(circuitJson, connectivity),
-    ...checkTraceEndpointsAndVias(circuitJson, connectivity),
-    ...checkPhysicalCopperConnectivity(circuitJson),
+    ...checkTracesAreContiguous(circuitJson, connectivity),
     ...checkDanglingTraces(circuitJson, connectivity),
     ...checkPcbTracesOutOfBoard(circuitJson),
   ]
