@@ -1,3 +1,5 @@
+import { checkPhysicalCopperConnectivity } from "../check-physical-copper-connectivity"
+import { hasCopperTransition } from "./physical-copper-graph"
 import {
   getReadableNameForPort as getReadableNameForPcbPort,
   getReadableNameForTrace as getReadableNameForPcbTrace,
@@ -330,7 +332,9 @@ function checkTracesAreContiguous(
   {
     connMap,
     pcbConnectivityMap,
+    physicalTraceErrors,
   }: {
+    physicalTraceErrors?: PcbTraceError[]
     connMap?: ConnectivityMap
     pcbConnectivityMap?: PcbConnectivityMap & { copperConnections?: string[][] }
   } = {},
@@ -356,6 +360,14 @@ function checkTracesAreContiguous(
   const pcbTraces = circuitJson.filter(
     (el) => el.type === "pcb_trace",
   ) as PcbTrace[]
+  if (physicalTraceErrors) errors.push(...physicalTraceErrors)
+  else if (pcbTraces.some(hasCopperTransition)) {
+    errors.push(
+      ...checkPhysicalCopperConnectivity(circuitJson).filter(
+        (e) => e.type === "pcb_trace_error",
+      ),
+    )
+  }
   const sourceTraces = circuitJson.filter(
     (el) => el.type === "source_trace",
   ) as SourceTrace[]

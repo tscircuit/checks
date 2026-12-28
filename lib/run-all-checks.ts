@@ -1,3 +1,4 @@
+import { checkPhysicalCopperConnectivity } from "./check-physical-copper-connectivity"
 import { checkPcbBoardSupport } from "./check-pcb-board-support"
 import { checkPcbTraceStyle } from "./check-pcb-trace-style"
 import { checkPcbRoutingConstraints } from "./check-pcb-routing-constraints"
@@ -118,6 +119,7 @@ export async function runAllRoutingChecks(circuitJson: AnyCircuitElement[]) {
   // Infer endpoint IDs before taking connectivity snapshots. Keep these maps
   // local to this pass so edits to the same circuit array cannot leave stale data.
   addStartAndEndPortIdsIfMissing(circuitJson)
+  const physicalErrors = checkPhysicalCopperConnectivity(circuitJson)
   const connectivity = {
     connMap: getFullConnectivityMapFromCircuitJson(circuitJson),
     pcbConnectivityMap: createIndexedPcbConnectivityMap(circuitJson),
@@ -144,7 +146,13 @@ export async function runAllRoutingChecks(circuitJson: AnyCircuitElement[]) {
     ...checkViaPadClearance(circuitJson, connectivity),
     ...checkSameNetViaSpacing(circuitJson, connectivity),
     ...checkDifferentNetViaSpacing(circuitJson, connectivity),
-    ...checkTracesAreContiguous(circuitJson, connectivity),
+    ...checkTracesAreContiguous(circuitJson, {
+      ...connectivity,
+      physicalTraceErrors: physicalErrors.filter(
+        (e) => e.type === "pcb_trace_error",
+      ),
+    }),
+    ...physicalErrors.filter((e) => e.type === "pcb_port_not_connected_error"),
     ...checkDanglingTraces(circuitJson, connectivity),
     ...checkPcbTracesOutOfBoard(circuitJson),
   ]

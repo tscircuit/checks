@@ -41,23 +41,20 @@ async function render(connected: boolean) {
   return { errors, svg, gap, board, handoff }
 }
 
-test.failing(
-  "CAM1_CS reports the isolated pull-up at the inner2 to top transition",
-  async () => {
-    const open = await render(false)
-    expect(open.errors).toEqual([
-      expect.objectContaining({
-        type: "pcb_trace_error",
-        pcb_trace_id: "pcb_trace_camera",
-        center: open.handoff.end,
-        message: expect.stringContaining(
-          "Net [CAM1_CS] has disconnected copper at the inner2 to top transition",
-        ),
-      }),
-    ])
-    expect(open.errors[0].message).toContain("J102.GP17, J103.nCS | R101.pin1")
-  },
-)
+test("CAM1_CS reports the isolated pull-up at the inner2 to top transition", async () => {
+  const open = await render(false)
+  expect(open.errors).toEqual([
+    expect.objectContaining({
+      type: "pcb_trace_error",
+      pcb_trace_id: "pcb_trace_camera",
+      center: open.handoff.end,
+      message: expect.stringContaining(
+        "Net [CAM1_CS] has disconnected copper at the inner2 to top transition",
+      ),
+    }),
+  ])
+  expect(open.errors[0].message).toContain("J102.GP17, J103.nCS | R101.pin1")
+})
 
 test("CAM1_CS through-pad gap and connected control", async () => {
   const open = await render(false)

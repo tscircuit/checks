@@ -40,7 +40,23 @@ type Conductor = {
 export function getViaAndPourConnections(
   circuit: AnyCircuitElement[],
 ): string[][] {
+  return getCopperConnections(circuit, "via-and-pour")
+}
+
+/** The physical pass receives single-layer runs with distinct IDs. Only
+ * shared copper can join those runs, even when their parent trace is the same.
+ */
+export function getPhysicalCopperConnections(circuit: AnyCircuitElement[]) {
+  return getCopperConnections(circuit, "physical")
+}
+
+function getCopperConnections(
+  circuit: AnyCircuitElement[],
+  mode: "via-and-pour" | "physical",
+): string[][] {
+  const physical = mode === "physical"
   if (
+    !physical &&
     !circuit.some(
       (e) =>
         e.type === "pcb_via" ||
@@ -89,6 +105,10 @@ export function getViaAndPourConnections(
     return polygon
   }
   const vias = circuit.filter((e) => e.type === "pcb_via")
+  const viaPolygon = (via: PcbVia) =>
+    physical && via.hole_diameter > 0
+      ? getViaPolygon(via, via.outer_diameter, via.hole_diameter)
+      : circlePolygon(via, via.outer_diameter / 2)
   const components = new Map(
     circuit
       .filter((e) => e.type === "pcb_component")
@@ -104,24 +124,21 @@ export function getViaAndPourConnections(
   ]
   for (const copper of circuit) {
     if (copper.type === "pcb_via") {
-      add(
-        copper.pcb_via_id,
-        copper.layers,
-        circlePolygon(copper, copper.outer_diameter / 2),
-        "via",
-        copper,
-      )
-      if (copper.pcb_trace_id)
+      add(copper.pcb_via_id, copper.layers, viaPolygon(copper), "via", copper)
+      if (!physical && copper.pcb_trace_id)
         connections.push([copper.pcb_via_id, copper.pcb_trace_id])
-    } else if (copper.type === "pcb_smtpad" && copper.pcb_port_id) {
+    } else if (
+      copper.type === "pcb_smtpad" &&
+      (physical || copper.pcb_port_id)
+    ) {
       add(
-        copper.pcb_port_id,
+        physical ? copper.pcb_smtpad_id : copper.pcb_port_id!,
         [copper.layer],
         getSmtPadPolygon(copper),
         "smt_port",
       )
     } else if (copper.type === "pcb_plated_hole") {
-      if (!copper.pcb_port_id) continue
+      if (!physical && !copper.pcb_port_id) continue
       // Centered offsets can be omitted or explicitly undefined in memory.
       const pad = {
         ...copper,
@@ -130,8 +147,14 @@ export function getViaAndPourConnections(
         hole_offset_y:
           "hole_offset_y" in copper ? (copper.hole_offset_y ?? 0) : 0,
       }
+      // Imported rectangular pads can also carry redundant pill bounds.
+      // The polygon helper dispatches on outer_width before reading shape.
+      if ("rect_pad_width" in pad && "rect_pad_height" in pad) {
+        Reflect.deleteProperty(pad, "outer_width")
+        Reflect.deleteProperty(pad, "outer_height")
+      }
       add(
-        copper.pcb_port_id,
+        physical ? copper.pcb_plated_hole_id : copper.pcb_port_id!,
         copper.layers,
         getPlatedHolePolygon(
           pad,
@@ -185,7 +208,7 @@ export function getViaAndPourConnections(
           if (
             vias.some(
               (v) =>
-                v.pcb_trace_id === copper.pcb_trace_id &&
+                (physical || v.pcb_trace_id === copper.pcb_trace_id) &&
                 Math.hypot(v.x - a.x, v.y - a.y) < 1e-9,
             )
           )
@@ -203,9 +226,9 @@ export function getViaAndPourConnections(
             layers: stack.slice(Math.min(from, to), Math.max(from, to) + 1),
           } as PcbVia
           add(
-            copper.pcb_trace_id,
+            physical ? via.pcb_via_id : copper.pcb_trace_id,
             via.layers,
-            circlePolygon(via, via.outer_diameter / 2),
+            viaPolygon(via),
             "via",
             via,
           )
@@ -220,7 +243,7 @@ export function getViaAndPourConnections(
   }
   index.finish()
   for (const [i, a] of conductors.entries()) {
-    if (a.kind === "wire" || a.kind === "smt_port") continue
+    if (!physical && (a.kind === "wire" || a.kind === "smt_port")) continue
     let annulus: Polygon | undefined
     const box = a.box
     for (const j of index.search(
@@ -230,6 +253,16 @@ export function getViaAndPourConnections(
       box.ymax + tolerance,
     )) {
       const b = conductors[j]
+      if (physical) {
+        if (
+          j > i &&
+          a.id !== b.id &&
+          a.layers.some((layer) => b.layers.includes(layer)) &&
+          touches(getPolygon(a), getPolygon(b))
+        )
+          connections.push([a.id, b.id])
+        continue
+      }
       if (
         (a.kind === "plated_port" && b.kind !== "wire") ||
         b.kind === "plated_port" ||
