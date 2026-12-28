@@ -1,3 +1,4 @@
+import { checkThroughPadConnections } from "./check-through-pad-connections"
 import {
   getReadableNameForPort as getReadableNameForPcbPort,
   getReadableNameForTrace as getReadableNameForPcbTrace,
@@ -388,6 +389,12 @@ function checkTracesAreContiguous(
     )
     return viaContactIndex
   }
+  errors.push(
+    ...checkThroughPadConnections(circuitJson, {
+      pcbTraces,
+      getFullConnectivityMap,
+    }),
+  )
   const checkedSourceTraceIds = new Set<string>()
 
   for (const pad of pcbSmtPads) {

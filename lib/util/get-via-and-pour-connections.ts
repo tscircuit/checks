@@ -30,6 +30,12 @@ type Conductor = {
   via?: PcbVia
 }
 
+function viaPolygon(via: PcbVia, physicalOnly: boolean) {
+  return physicalOnly && via.hole_diameter > 0
+    ? getViaPolygon(via, via.outer_diameter, via.hole_diameter)
+    : circlePolygon(via, via.outer_diameter / 2)
+}
+
 /** Add physical barrel/pour edges in board-world mm. Logical net membership
  * never joins copper; holes in pours and the emitted via layer span are retained.
  * Wire/wire intersections remain handled by the existing trace index.
@@ -39,8 +45,10 @@ type Conductor = {
  */
 export function getViaAndPourConnections(
   circuit: AnyCircuitElement[],
+  { physicalOnly = false }: { physicalOnly?: boolean } = {},
 ): string[][] {
   if (
+    !physicalOnly &&
     !circuit.some(
       (e) =>
         e.type === "pcb_via" ||
@@ -107,21 +115,19 @@ export function getViaAndPourConnections(
       add(
         copper.pcb_via_id,
         copper.layers,
-        circlePolygon(copper, copper.outer_diameter / 2),
+        viaPolygon(copper, physicalOnly),
         "via",
         copper,
       )
-      if (copper.pcb_trace_id)
+      if (!physicalOnly && copper.pcb_trace_id)
         connections.push([copper.pcb_via_id, copper.pcb_trace_id])
-    } else if (copper.type === "pcb_smtpad" && copper.pcb_port_id) {
-      add(
-        copper.pcb_port_id,
-        [copper.layer],
-        getSmtPadPolygon(copper),
-        "smt_port",
-      )
+    } else if (copper.type === "pcb_smtpad") {
+      const id = physicalOnly ? copper.pcb_smtpad_id : copper.pcb_port_id
+      if (!id) continue
+      add(id, [copper.layer], getSmtPadPolygon(copper), "smt_port")
     } else if (copper.type === "pcb_plated_hole") {
-      if (!copper.pcb_port_id) continue
+      const id = physicalOnly ? copper.pcb_plated_hole_id : copper.pcb_port_id
+      if (!id) continue
       // Centered offsets can be omitted or explicitly undefined in memory.
       const pad = {
         ...copper,
@@ -130,8 +136,14 @@ export function getViaAndPourConnections(
         hole_offset_y:
           "hole_offset_y" in copper ? (copper.hole_offset_y ?? 0) : 0,
       }
+      // Imported rectangular pads can also carry redundant pill bounds.
+      // The polygon helper dispatches on outer_width before reading shape.
+      if (physicalOnly && "rect_pad_width" in pad && "rect_pad_height" in pad) {
+        Reflect.deleteProperty(pad, "outer_width")
+        Reflect.deleteProperty(pad, "outer_height")
+      }
       add(
-        copper.pcb_port_id,
+        id,
         copper.layers,
         getPlatedHolePolygon(
           pad,
@@ -185,7 +197,7 @@ export function getViaAndPourConnections(
           if (
             vias.some(
               (v) =>
-                v.pcb_trace_id === copper.pcb_trace_id &&
+                (physicalOnly || v.pcb_trace_id === copper.pcb_trace_id) &&
                 Math.hypot(v.x - a.x, v.y - a.y) < 1e-9,
             )
           )
@@ -203,9 +215,9 @@ export function getViaAndPourConnections(
             layers: stack.slice(Math.min(from, to), Math.max(from, to) + 1),
           } as PcbVia
           add(
-            copper.pcb_trace_id,
+            physicalOnly ? via.pcb_via_id : copper.pcb_trace_id,
             via.layers,
-            circlePolygon(via, via.outer_diameter / 2),
+            viaPolygon(via, physicalOnly),
             "via",
             via,
           )
@@ -220,7 +232,7 @@ export function getViaAndPourConnections(
   }
   index.finish()
   for (const [i, a] of conductors.entries()) {
-    if (a.kind === "wire" || a.kind === "smt_port") continue
+    if (!physicalOnly && (a.kind === "wire" || a.kind === "smt_port")) continue
     let annulus: Polygon | undefined
     const box = a.box
     for (const j of index.search(
@@ -230,14 +242,18 @@ export function getViaAndPourConnections(
       box.ymax + tolerance,
     )) {
       const b = conductors[j]
+      if (a.id === b.id || !a.layers.some((l) => b.layers.includes(l))) continue
+      // The split-run graph considers every physical pair exactly once.
+      if (physicalOnly) {
+        if (j > i && touches(getPolygon(a), getPolygon(b)))
+          connections.push([a.id, b.id])
+        continue
+      }
       if (
         (a.kind === "plated_port" && b.kind !== "wire") ||
         b.kind === "plated_port" ||
         (b.kind === "smt_port" && a.kind !== "via") ||
-        i === j ||
-        a.id === b.id ||
-        ((b.kind === "via" || b.kind === "pour") && j < i) ||
-        !a.layers.some((l) => b.layers.includes(l))
+        ((b.kind === "via" || b.kind === "pour") && j < i)
       )
         continue
       // A pad must touch the annulus on its own layer. Copper entirely
