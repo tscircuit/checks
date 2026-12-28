@@ -37,6 +37,7 @@ import {
 } from "./check-pcb-bend-zones"
 import { checkPcbTraceLengths } from "./check-pcb-trace-lengths"
 import { checkPcbTraceViaCounts } from "./check-pcb-trace-via-counts"
+import { checkDoNotConnectPins } from "./check-do-not-connect-pins"
 import { checkPinMustBeConnected } from "./check-pin-must-be-connected"
 import { checkSourcePinVoltageCompatibility } from "./check-source-pin-voltage-compatibility"
 import { checkSameNetViaSpacing } from "./check-same-net-via-spacing"
@@ -88,6 +89,7 @@ export async function runAllPlacementChecks(
 
 export async function runAllNetlistChecks(circuitJson: AnyCircuitElement[]) {
   return [
+    ...checkDoNotConnectPins(circuitJson),
     ...checkPinMustBeConnected(circuitJson),
     ...checkSourcePinVoltageCompatibility(circuitJson),
     ...checkSameNameNetsAreConnected(circuitJson),
