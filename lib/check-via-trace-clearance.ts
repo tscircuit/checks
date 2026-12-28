@@ -12,7 +12,12 @@ import {
   getFullConnectivityMapFromCircuitJson,
 } from "circuit-json-to-connectivity-map"
 import { EPSILON, getBoardDrcValue, getPcbBoard } from "lib/drc-defaults"
-import { getLayersOfPcbElement } from "lib/util/getLayersOfPcbElement"
+import {
+  buildNetTraceClearanceLookup,
+  createNetTraceClearanceResolver,
+  getViaNetCandidateIds,
+  getViaSpannedLayers,
+} from "lib/util/get-net-trace-clearance-map"
 import {
   getTraceObstacleClearance,
   getTraceSegments,
@@ -48,6 +53,13 @@ export function checkViaTraceClearance(
     getBoardDrcValue(board, "min_trace_to_pad_edge_clearance") ??
     jlcMinTolerances.min_trace_to_pad_edge_clearance
   connMap ??= getFullConnectivityMapFromCircuitJson(circuitJson)
+  const netTraceClearance = createNetTraceClearanceResolver(
+    buildNetTraceClearanceLookup(circuitJson, connMap),
+  )
+  const searchClearance = Math.max(
+    minClearance!,
+    netTraceClearance.maxDeclaredClearance,
+  )
   const errors = new Map<
     string,
     { error: PcbViaTraceClearanceError; gap: number }
@@ -55,14 +67,16 @@ export function checkViaTraceClearance(
   const overlappingPairIds = new Set<string>()
 
   for (const via of vias) {
-    const layers = getLayersOfPcbElement(via)
+    const layers = getViaSpannedLayers(via, board)
     const finiteBounds =
       Number.isFinite(via.x) &&
       Number.isFinite(via.y) &&
       Number.isFinite(via.outer_diameter) &&
-      Number.isFinite(minClearance)
+      Number.isFinite(searchClearance)
     const radius =
-      Math.max(0, via.outer_diameter / 2) + Math.max(0, minClearance!) + EPSILON
+      Math.max(0, via.outer_diameter / 2) +
+      Math.max(0, searchClearance) +
+      EPSILON
     for (const segment of segments) {
       const expansion = radius + segment.radius
       // Conservative bounds retain every overlap and clearance hit.
@@ -76,7 +90,14 @@ export function checkViaTraceClearance(
       )
         continue
       if (!layers.includes(segment.layer)) continue
-      if (connMap.areIdsConnected(segment.pcb_trace_id, via.pcb_via_id))
+      const viaSourceNetId = (via as { source_net_id?: string }).source_net_id
+      if (
+        connMap.areIdsConnected(segment.pcb_trace_id, via.pcb_via_id) ||
+        (via.pcb_trace_id &&
+          connMap.areIdsConnected(segment.pcb_trace_id, via.pcb_trace_id)) ||
+        (viaSourceNetId &&
+          connMap.areIdsConnected(segment.pcb_trace_id, viaSourceNetId))
+      )
         continue
 
       const pairId = `${via.pcb_via_id}_${segment.pcb_trace_id}`
@@ -87,16 +108,23 @@ export function checkViaTraceClearance(
         continue
       }
       if (overlappingPairIds.has(pairId)) continue
-      if (gap + EPSILON >= minClearance!) continue
+      const requiredClearance = Math.max(
+        minClearance!,
+        netTraceClearance.getTraceClearance(segment._pcbTrace),
+        netTraceClearance.getElementClearance(via.pcb_via_id, () =>
+          getViaNetCandidateIds(via),
+        ),
+      )
+      if (gap + EPSILON >= requiredClearance) continue
 
       const nextError: PcbViaTraceClearanceError = {
         type: "pcb_via_trace_clearance_error",
         pcb_via_trace_clearance_error_id: `via_trace_clearance_${pairId}`,
         error_type: "pcb_via_trace_clearance_error",
-        message: `Via ${getReadableNameForElement(circuitJson, via.pcb_via_id)} and trace ${getReadableNameForElement(circuitJson, segment.pcb_trace_id)} are too close (clearance: ${formatMm(gap)}, minimum: ${formatMm(minClearance!)})`,
+        message: `Via ${getReadableNameForElement(circuitJson, via.pcb_via_id)} and trace ${getReadableNameForElement(circuitJson, segment.pcb_trace_id)} are too close (clearance: ${formatMm(gap)}, minimum: ${formatMm(requiredClearance)})`,
         pcb_via_id: via.pcb_via_id,
         pcb_trace_id: segment.pcb_trace_id,
-        minimum_clearance: minClearance,
+        minimum_clearance: requiredClearance,
         actual_clearance: gap,
         center,
       }

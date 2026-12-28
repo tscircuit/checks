@@ -10,6 +10,10 @@ import {
 import { getCollidableBounds } from "lib/check-each-pcb-trace-non-overlapping/getCollidableBounds"
 import { SpatialObjectIndex } from "lib/data-structures/SpatialIndex"
 import { EPSILON, getBoardDrcValue, getPcbBoard } from "lib/drc-defaults"
+import {
+  buildNetTraceClearanceLookup,
+  createNetTraceClearanceResolver,
+} from "lib/util/get-net-trace-clearance-map"
 import { getLayersOfPcbElement } from "lib/util/getLayersOfPcbElement"
 import {
   type PadElement,
@@ -36,6 +40,13 @@ export function checkPadTraceClearance(
     getBoardDrcValue(board, "min_trace_to_pad_edge_clearance") ??
     jlcMinTolerances.min_trace_to_pad_edge_clearance
   connMap ??= getFullConnectivityMapFromCircuitJson(circuitJson)
+  const netTraceClearance = createNetTraceClearanceResolver(
+    buildNetTraceClearanceLookup(circuitJson, connMap),
+  )
+  const searchClearance = Math.max(
+    minClearance!,
+    netTraceClearance.maxDeclaredClearance,
+  )
   const spatialIndex = new SpatialObjectIndex<PadElement>({
     objects: pads,
     getBounds: getPadBounds,
@@ -51,7 +62,7 @@ export function checkPadTraceClearance(
   for (const segment of segments) {
     const nearbyPads = spatialIndex.getObjectsInBounds(
       getCollidableBounds(segment),
-      minClearance! + segment.thickness / 2,
+      searchClearance + segment.thickness / 2,
     )
 
     for (const pad of nearbyPads) {
@@ -66,16 +77,24 @@ export function checkPadTraceClearance(
         continue
       }
       if (overlappingPairIds.has(pairId)) continue
-      if (gap + EPSILON >= minClearance!) continue
+      const requiredClearance = Math.max(
+        minClearance!,
+        netTraceClearance.getTraceClearance(segment._pcbTrace),
+        netTraceClearance.getElementClearance(padId, () => [
+          padId,
+          pad.pcb_port_id,
+        ]),
+      )
+      if (gap + EPSILON >= requiredClearance) continue
 
       const nextError: PcbPadTraceClearanceError = {
         type: "pcb_pad_trace_clearance_error" as const,
         pcb_pad_trace_clearance_error_id: `pad_trace_clearance_${pairId}`,
         error_type: "pcb_pad_trace_clearance_error",
-        message: `Pad ${getReadableNameForElement(circuitJson, padId)} and trace ${getReadableNameForElement(circuitJson, segment.pcb_trace_id)} are too close (clearance: ${formatMm(gap)}, minimum: ${formatMm(minClearance!)})`,
+        message: `Pad ${getReadableNameForElement(circuitJson, padId)} and trace ${getReadableNameForElement(circuitJson, segment.pcb_trace_id)} are too close (clearance: ${formatMm(gap)}, minimum: ${formatMm(requiredClearance)})`,
         pcb_pad_id: padId,
         pcb_trace_id: segment.pcb_trace_id,
-        minimum_clearance: minClearance,
+        minimum_clearance: requiredClearance,
         actual_clearance: gap,
         center,
       }
