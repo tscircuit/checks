@@ -3,7 +3,10 @@ import { checkPcbTraceStyle } from "./check-pcb-trace-style"
 import { checkPcbRoutingConstraints } from "./check-pcb-routing-constraints"
 import { checkSourceTracesMatchPcbTraceThickness } from "./check-source-traces-match-pcb-trace-thickness"
 import { createIndexedPcbConnectivityMap } from "lib/util/create-indexed-pcb-connectivity-map"
-import { getFullConnectivityMapFromCircuitJson } from "circuit-json-to-connectivity-map"
+import {
+  getFullConnectivityMapFromCircuitJson,
+  getSourcePortConnectivityMapFromCircuitJson,
+} from "circuit-json-to-connectivity-map"
 import { addStartAndEndPortIdsIfMissing } from "./add-start-and-end-port-ids-if-missing"
 import { checkCopperPourIslands } from "./check-copper-pour-islands"
 import { checkCopperPourShorts } from "./check-copper-pour-shorts"
@@ -38,6 +41,7 @@ import {
 import { checkPcbTraceLengths } from "./check-pcb-trace-lengths"
 import { checkPcbTraceViaCounts } from "./check-pcb-trace-via-counts"
 import { checkPinMustBeConnected } from "./check-pin-must-be-connected"
+import { checkInputOnlyNets } from "./check-input-only-nets"
 import { checkSourcePinVoltageCompatibility } from "./check-source-pin-voltage-compatibility"
 import { checkSameNetViaSpacing } from "./check-same-net-via-spacing"
 import { checkSchematicComponentExcessiveVerticalPadding } from "./check-schematic-component-excessive-vertical-padding"
@@ -87,9 +91,11 @@ export async function runAllPlacementChecks(
 }
 
 export async function runAllNetlistChecks(circuitJson: AnyCircuitElement[]) {
+  const connectivity = getSourcePortConnectivityMapFromCircuitJson(circuitJson)
   return [
     ...checkPinMustBeConnected(circuitJson),
-    ...checkSourcePinVoltageCompatibility(circuitJson),
+    ...checkSourcePinVoltageCompatibility(circuitJson, connectivity),
+    ...checkInputOnlyNets(circuitJson, connectivity),
     ...checkSameNameNetsAreConnected(circuitJson),
     ...checkTwoTerminalSwitchContactsOnDifferentNets(circuitJson),
   ]
