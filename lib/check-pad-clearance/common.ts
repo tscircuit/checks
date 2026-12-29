@@ -80,17 +80,20 @@ export const getPadRadius = (pad: CopperClearanceElement) => {
 }
 
 export const isCircularPad = (pad: CopperClearanceElement) =>
-  pad.type === "pcb_via" || pad.shape === "circle"
+  pad.type === "pcb_via" ||
+  pad.shape === "circle" ||
+  (pad.type === "pcb_plated_hole" &&
+    pad.shape === "oval" &&
+    Math.abs(pad.outer_width - pad.outer_height) < 1e-9)
 
 const isPillPad = (
   pad: CopperClearanceElement,
 ): pad is
   | Extract<PcbSmtPad, { shape: "pill" | "rotated_pill" }>
-  | Extract<PcbPlatedHole, { shape: "oval" | "pill" }> =>
+  | Extract<PcbPlatedHole, { shape: "pill" }> =>
   (pad.type === "pcb_smtpad" &&
     (pad.shape === "pill" || pad.shape === "rotated_pill")) ||
-  (pad.type === "pcb_plated_hole" &&
-    (pad.shape === "oval" || pad.shape === "pill"))
+  (pad.type === "pcb_plated_hole" && pad.shape === "pill")
 
 const getCircleShape = (pad: CopperClearanceElement) => {
   const center = getPadCenter(pad)
@@ -150,8 +153,8 @@ const getPolygonShape = (pad: CopperClearanceElement) => {
 
   if (
     pad.type === "pcb_plated_hole" &&
-    "rect_pad_width" in pad &&
-    "rect_pad_height" in pad
+    (pad.shape === "oval" ||
+      ("rect_pad_width" in pad && "rect_pad_height" in pad))
   ) {
     return {
       kind: "polygon" as const,
