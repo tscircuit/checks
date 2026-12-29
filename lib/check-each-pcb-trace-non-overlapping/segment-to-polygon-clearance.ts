@@ -23,6 +23,53 @@ const rotatePoint = (point: Point, angleDegrees: number): Point => {
   }
 }
 
+const OVAL_CURVE_TOLERANCE_MM = 1e-4
+
+export const getOvalPoints = ({
+  x,
+  y,
+  width,
+  height,
+  ccwRotation = 0,
+}: {
+  x: number
+  y: number
+  width: number
+  height: number
+  ccwRotation?: number
+}): Point[] => {
+  const rx = width / 2
+  const ry = height / 2
+  const maxRadius = Math.max(rx, ry)
+  const segmentCount =
+    maxRadius > 0
+      ? Math.min(
+          512,
+          Math.max(
+            64,
+            Math.ceil(
+              Math.PI /
+                Math.acos(
+                  Math.max(-1, 1 - OVAL_CURVE_TOLERANCE_MM / maxRadius),
+                ),
+            ),
+          ),
+        )
+      : 64
+
+  return Array.from({ length: segmentCount }, (_, index) => {
+    const angle = (index * 2 * Math.PI) / segmentCount
+    const rotated = rotatePoint(
+      {
+        x: rx * Math.cos(angle),
+        y: ry * Math.sin(angle),
+      },
+      ccwRotation,
+    )
+    return { x: x + rotated.x, y: y + rotated.y }
+  })
+}
+
 export const getRotatedRectPoints = ({
   x,
   y,
@@ -96,6 +143,16 @@ export const getPolygonPointsForPad = (pad: PolygonalPad): Point[] => {
         ccwRotation: pad.ccw_rotation,
       })
     }
+  }
+
+  if (pad.type === "pcb_plated_hole" && pad.shape === "oval") {
+    return getOvalPoints({
+      x: pad.x,
+      y: pad.y,
+      width: pad.outer_width,
+      height: pad.outer_height,
+      ccwRotation: pad.ccw_rotation ?? 0,
+    })
   }
 
   if (
