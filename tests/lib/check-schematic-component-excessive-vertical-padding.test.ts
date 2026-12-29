@@ -138,6 +138,18 @@ describe("checkSchematicComponentExcessiveVerticalPadding", () => {
     expect(warnings).toHaveLength(0)
   })
 
+  test("ignores library symbols that core marks as box-with-pins", () => {
+    const circuitJson = createBoxWithPins({ height: 5, pinYs: [0.1, -0.1] })
+    const schematicComponent = circuitJson.find(
+      (element) => element.type === "schematic_component",
+    )!
+    schematicComponent.symbol_name = "n_channel_e_mosfet_transistor_vert"
+
+    expect(
+      checkSchematicComponentExcessiveVerticalPadding(circuitJson),
+    ).toHaveLength(0)
+  })
+
   test("is included in runAllSchematicChecks", async () => {
     const warnings = await runAllSchematicChecks(
       createBoxWithPins({ height: 5, pinYs: [0.1, -0.1] }),

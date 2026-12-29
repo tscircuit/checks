@@ -42,6 +42,9 @@ export function checkSchematicComponentExcessiveVerticalPadding(
 
   for (const component of schematicComponents) {
     if (!component.is_box_with_pins || component.size.height <= 0) continue
+    // A library symbol has a fixed size and can also have top or bottom pins,
+    // so the space around its side pins is not something the user can change.
+    if (component.symbol_name) continue
 
     const sidePorts = (
       portsByComponentId.get(component.schematic_component_id) ?? []
