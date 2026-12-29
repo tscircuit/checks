@@ -1,7 +1,9 @@
+import { BooleanOperations, Circle, Point, Polygon } from "@flatten-js/core"
 import { getReadableNameForElementId } from "lib/util/get-readable-names"
-import { cju, getPrimaryId } from "@tscircuit/circuit-json-util"
+import { cju, getPourPolygon, getPrimaryId } from "@tscircuit/circuit-json-util"
 import type {
   AnyCircuitElement,
+  PcbCopperPour,
   PCBKeepout,
   PcbPlacementError,
   PcbKeepoutOverlapWarning,
@@ -15,6 +17,54 @@ import {
 import { EPSILON } from "./drc-defaults"
 import { getReadableNameForComponent } from "./util/get-readable-names"
 import { getLayersOfPcbElement } from "./util/getLayersOfPcbElement"
+
+const OVERLAP_AREA_EPSILON = 1e-9
+
+const getKeepoutPolygon = (keepout: PCBKeepout): Polygon => {
+  if (keepout.shape === "circle") {
+    if (keepout.radius <= 0) return new Polygon()
+    return new Polygon(
+      new Circle(new Point(keepout.center.x, keepout.center.y), keepout.radius),
+    )
+  }
+
+  if (keepout.shape === "outline") {
+    if (keepout.outline.length < 3) return new Polygon()
+    return new Polygon(keepout.outline.map((p) => new Point(p.x, p.y)))
+  }
+
+  if (keepout.width <= 0 || keepout.height <= 0) return new Polygon()
+  const halfW = keepout.width / 2
+  const halfH = keepout.height / 2
+  return new Polygon([
+    new Point(keepout.center.x - halfW, keepout.center.y - halfH),
+    new Point(keepout.center.x + halfW, keepout.center.y - halfH),
+    new Point(keepout.center.x + halfW, keepout.center.y + halfH),
+    new Point(keepout.center.x - halfW, keepout.center.y + halfH),
+  ])
+}
+
+const getPolygonOverlapCenter = (
+  pourPolygon: Polygon,
+  keepoutPolygon: Polygon,
+): { x: number; y: number } | null => {
+  if (
+    pourPolygon.isEmpty() ||
+    keepoutPolygon.isEmpty() ||
+    !pourPolygon.box.intersect(keepoutPolygon.box)
+  ) {
+    return null
+  }
+  const intersection = BooleanOperations.intersect(pourPolygon, keepoutPolygon)
+  if (intersection.isEmpty() || intersection.area() <= OVERLAP_AREA_EPSILON) {
+    return null
+  }
+  const box = intersection.box
+  return {
+    x: (box.xmin + box.xmax) / 2,
+    y: (box.ymin + box.ymax) / 2,
+  }
+}
 
 const getErrorOwnerId = (copper: PadClearanceElement) =>
   "pcb_component_id" in copper && copper.pcb_component_id
@@ -136,6 +186,58 @@ export function checkPcbCopperOverKeepout(
         }`,
         subcircuit_id: copperElement.subcircuit_id ?? keepout.subcircuit_id,
       })
+    }
+  }
+
+  const copperPours = cju(circuitJson).pcb_copper_pour.list() as PcbCopperPour[]
+  if (copperPours.length > 0) {
+    const pourPolygons = copperPours.map((pour) => ({
+      pour,
+      polygon: getPourPolygon(pour),
+    }))
+    for (const keepout of keepouts) {
+      const keepoutPolygon = getKeepoutPolygon(keepout)
+      if (keepoutPolygon.isEmpty()) continue
+
+      for (const { pour, polygon: pourPolygon } of pourPolygons) {
+        if (!keepout.layers.includes(pour.layer)) continue
+        const overlapCenter = getPolygonOverlapCenter(
+          pourPolygon,
+          keepoutPolygon,
+        )
+        if (!overlapCenter) continue
+
+        const errorId = `copper_over_keepout_${pour.pcb_copper_pour_id}_${keepout.pcb_keepout_id}`
+        if (errors.has(errorId)) continue
+
+        const pourName = getReadableNameForElementId(
+          circuitJson,
+          pour.pcb_copper_pour_id,
+        )
+        if (keepout.warning_only) {
+          errors.set(errorId, {
+            type: "pcb_keepout_overlap_warning",
+            warning_type: "pcb_keepout_overlap_warning",
+            pcb_keepout_overlap_warning_id: `pcb_keepout_overlap_warning_${errorId}`,
+            pcb_keepout_id: keepout.pcb_keepout_id,
+            message: `Copper for ${pourName} overlaps advisory PCB keepout "${getReadableNameForElementId(circuitJson, keepout.pcb_keepout_id)}"`,
+            center: overlapCenter,
+            subcircuit_id: pour.subcircuit_id ?? keepout.subcircuit_id,
+          })
+        } else {
+          errors.set(errorId, {
+            type: "pcb_placement_error",
+            pcb_placement_error_id: errorId,
+            error_type: "pcb_placement_error",
+            message: `Copper for ${pourName} overlaps ${
+              keepout.description
+                ? `PCB keepout "${keepout.description}"`
+                : "a PCB keepout"
+            }`,
+            subcircuit_id: pour.subcircuit_id ?? keepout.subcircuit_id,
+          })
+        }
+      }
     }
   }
 
