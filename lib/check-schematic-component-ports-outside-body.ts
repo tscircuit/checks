@@ -8,6 +8,11 @@ import type {
 
 const FLOATING_POINT_TOLERANCE = 1e-9
 
+// A minimum rounded down can reproduce the warning when applied. Ignore
+// floating-point noise at exact hundredths before rounding upward.
+const formatMinimumDimension = (mm: number) =>
+  (Math.ceil((mm - FLOATING_POINT_TOLERANCE) * 100) / 100).toFixed(2)
+
 const getPortLabel = (port: SchematicPort) =>
   port.display_pin_label ?? `pin ${port.pin_number}`
 
@@ -122,12 +127,12 @@ export function checkSchematicComponentPortsOutsideBody(
     const suggestedDimensionChanges: string[] = []
     if (requiredHeight > component.size.height + FLOATING_POINT_TOLERANCE) {
       suggestedDimensionChanges.push(
-        `increase schHeight to at least ${requiredHeight.toFixed(2)}mm`,
+        `increase schHeight to at least ${formatMinimumDimension(requiredHeight)}mm`,
       )
     }
     if (requiredWidth > component.size.width + FLOATING_POINT_TOLERANCE) {
       suggestedDimensionChanges.push(
-        `increase schWidth to at least ${requiredWidth.toFixed(2)}mm`,
+        `increase schWidth to at least ${formatMinimumDimension(requiredWidth)}mm`,
       )
     }
 
