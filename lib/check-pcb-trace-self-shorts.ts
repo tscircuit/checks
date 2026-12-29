@@ -135,7 +135,11 @@ export function checkPcbTraceSelfShorts(
         const adjacent = a.run === b.run && b.startDistance === a.endDistance
         // An immediately retraced segment is a short too; ordinary adjacent
         // bends share copper intentionally.
-        if (adjacent && !(dot < 0 && Math.abs(cross) < 1e-9)) continue
+        if (
+          adjacent &&
+          !(dot < 0 && Math.abs(cross) <= 1e-9 * directionLengthProduct)
+        )
+          continue
         if (
           !adjacent &&
           a.run === b.run &&
