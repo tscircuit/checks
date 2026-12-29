@@ -12,14 +12,14 @@ import type {
   PcbPlacementError,
   PcbStiffener,
   PcbTraceError,
-  PcbVia,
   Point,
 } from "circuit-json"
 import {
   getRotatedRectPoints,
   getSegmentToPolygonClearanceFromPoints,
 } from "./check-each-pcb-trace-non-overlapping/segment-to-polygon-clearance"
-import { getPads, getPadToPadGap } from "./check-pad-clearance/common"
+import { getPlacementCopper } from "./util/get-placement-copper"
+import { getPadToPadGap } from "./check-pad-clearance/common"
 
 const GEOMETRY_EPSILON = 1e-9
 
@@ -103,47 +103,7 @@ export function checkPcbBendZonePlacement(
   const zones = getBendZones(circuitJson)
   if (zones.length === 0) return []
   const getBoardOwner = getBoardOwnerResolver(circuitJson)
-  const copper = [
-    ...getPads(circuitJson),
-    ...circuitJson.filter((element) => element.type === "pcb_via"),
-  ].map((element) => ({ element, boardId: getBoardOwner(element) }))
-  // Primitive pcbtraces can carry vias without materialized pcb_via records.
-  for (const trace of circuitJson) {
-    if (trace.type !== "pcb_trace") continue
-    const boardId = getBoardOwner(trace)
-    for (const [index, point] of trace.route.entries()) {
-      if (point.route_type !== "via") continue
-      const outerDiameter = point.outer_diameter ?? point.hole_diameter ?? 0
-      const alreadyMaterialized = copper.some(
-        ({ element, boardId: viaBoardId }) =>
-          element.type === "pcb_via" &&
-          !(boardId && viaBoardId && boardId !== viaBoardId) &&
-          Math.hypot(element.x - point.x, element.y - point.y) <=
-            GEOMETRY_EPSILON &&
-          element.layers.includes(point.from_layer) &&
-          element.layers.includes(point.to_layer) &&
-          (point.outer_diameter === undefined ||
-            Math.abs(element.outer_diameter - outerDiameter) <=
-              GEOMETRY_EPSILON) &&
-          (point.hole_diameter === undefined ||
-            Math.abs(element.hole_diameter - point.hole_diameter) <=
-              GEOMETRY_EPSILON),
-      )
-      if (alreadyMaterialized) continue
-      const element: PcbVia = {
-        type: "pcb_via",
-        pcb_via_id: `${trace.pcb_trace_id}_route_via_${index}`,
-        pcb_trace_id: trace.pcb_trace_id,
-        x: point.x,
-        y: point.y,
-        outer_diameter: outerDiameter,
-        hole_diameter: point.hole_diameter ?? 0,
-        layers: [point.from_layer, point.to_layer],
-        subcircuit_id: trace.subcircuit_id,
-      }
-      copper.push({ element, boardId })
-    }
-  }
+  const copper = getPlacementCopper(circuitJson, getBoardOwner)
   const stiffeners = circuitJson.filter(
     (element): element is PcbStiffener => element.type === "pcb_stiffener",
   )
