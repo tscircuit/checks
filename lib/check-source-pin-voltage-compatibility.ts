@@ -33,8 +33,8 @@ const parseScalarVoltage = (value: unknown): number | undefined => {
  */
 export function checkSourcePinVoltageCompatibility(
   circuitJson: AnyCircuitElement[],
+  connectivity = getSourcePortConnectivityMapFromCircuitJson(circuitJson),
 ): SourceComponentMisconfiguredError[] {
-  const connectivity = getSourcePortConnectivityMapFromCircuitJson(circuitJson)
   const sourcePorts = circuitJson.filter(
     (element): element is SourcePort => element.type === "source_port",
   )
