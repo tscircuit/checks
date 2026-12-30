@@ -73,25 +73,58 @@ export function checkSourceTracesMatchPcbTraceThickness(
         if (point.x === nextPoint.x && point.y === nextPoint.y) continue
 
         // Constant-width copper uses the starting point's width. The final
-        // route point does not define another segment. Interpolated copper
-        // varies linearly between the two endpoint widths.
+        // route point does not define another segment. Explicit per-segment
+        // tapers (linear or quadratic) and interpolated traces vary between
+        // their start and end widths.
+        const hasSegmentTaper =
+          point.start_width !== undefined &&
+          point.end_width !== undefined &&
+          point.width_interpolation_mode !== undefined
         const interpolated =
+          hasSegmentTaper ||
           relatedPcbTrace.route_thickness_mode === "interpolated"
-        if (
-          Math.min(point.width, interpolated ? nextPoint.width : point.width) >=
-          requestedThickness
-        )
-          continue
+        const startWidth = hasSegmentTaper ? point.start_width! : point.width
+        const endWidth = hasSegmentTaper
+          ? point.end_width!
+          : interpolated
+            ? nextPoint.width
+            : point.width
+        const widthMode = hasSegmentTaper
+          ? point.width_interpolation_mode!
+          : interpolated
+            ? "linear"
+            : "constant"
+        if (Math.min(startWidth, endWidth) >= requestedThickness) continue
+
+        const minWidth = Math.min(startWidth, endWidth)
+        const widthDelta = Math.abs(endWidth - startWidth)
+        const getWidthAt = (t: number) => {
+          if (widthMode === "constant" || widthDelta === 0 || t === 0)
+            return startWidth
+          if (t === 1) return endWidth
+          if (widthMode === "quadratic") {
+            const u = startWidth <= endWidth ? t : 1 - t
+            return minWidth + widthDelta * u * u
+          }
+          return startWidth + (endWidth - startWidth) * t
+        }
 
         // Place the marker inside the deficient portion of a taper, rather
         // than at a midpoint that may already be wide enough.
         let startFraction = 0
         let endFraction = 1
-        if (interpolated && point.width !== nextPoint.width) {
+        if (widthDelta > 0) {
           const crossing =
-            (requestedThickness - point.width) / (nextPoint.width - point.width)
-          if (point.width >= requestedThickness) startFraction = crossing
-          if (nextPoint.width >= requestedThickness) endFraction = crossing
+            widthMode === "quadratic"
+              ? (() => {
+                  const u = Math.sqrt(
+                    Math.max(0, (requestedThickness - minWidth) / widthDelta),
+                  )
+                  return startWidth <= endWidth ? u : 1 - u
+                })()
+              : (requestedThickness - startWidth) / (endWidth - startWidth)
+          if (startWidth >= requestedThickness) startFraction = crossing
+          if (endWidth >= requestedThickness) endFraction = crossing
         }
         const length = Math.hypot(nextPoint.x - point.x, nextPoint.y - point.y)
         startFraction = Math.max(
@@ -103,12 +136,10 @@ export function checkSourceTracesMatchPcbTraceThickness(
           1 - (neckdowns.fromEnd.get(i) ?? 0) / length,
         )
         if (endFraction - startFraction < 1e-9) continue
-        const width = interpolated
-          ? Math.min(
-              point.width + (nextPoint.width - point.width) * startFraction,
-              point.width + (nextPoint.width - point.width) * endFraction,
-            )
-          : point.width
+        const width = Math.min(
+          getWidthAt(startFraction),
+          getWidthAt(endFraction),
+        )
         if (undersizedSegment && width >= undersizedSegment.width) continue
         const fraction = (startFraction + endFraction) / 2
         undersizedSegment = {
