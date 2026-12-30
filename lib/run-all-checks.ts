@@ -1,6 +1,7 @@
 import { checkPcbBoardSupport } from "./check-pcb-board-support"
 import { checkPcbTraceStyle } from "./check-pcb-trace-style"
 import { checkPcbRoutingConstraints } from "./check-pcb-routing-constraints"
+import { checkPcbTraceMinWidth } from "./check-pcb-trace-min-width"
 import { checkSourceTracesMatchPcbTraceThickness } from "./check-source-traces-match-pcb-trace-thickness"
 import { createIndexedPcbConnectivityMap } from "lib/util/create-indexed-pcb-connectivity-map"
 import { getFullConnectivityMapFromCircuitJson } from "circuit-json-to-connectivity-map"
@@ -126,6 +127,7 @@ export async function runAllRoutingChecks(circuitJson: AnyCircuitElement[]) {
     ...checkEachPcbPortConnectedToPcbTraces(circuitJson, connectivity),
     ...checkSourceTracesHavePcbTraces(circuitJson, connectivity),
     ...checkSourceTracesMatchPcbTraceThickness(circuitJson),
+    ...checkPcbTraceMinWidth(circuitJson, connectivity),
     ...checkPcbBendZoneTraces(circuitJson),
     ...checkCopperToCutoutClearance(circuitJson, {
       elementTypes: ["pcb_trace"],
