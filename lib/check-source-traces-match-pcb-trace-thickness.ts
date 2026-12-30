@@ -37,17 +37,48 @@ export function checkSourceTracesMatchPcbTraceThickness(
     const requestedThickness = sourceTrace.min_trace_thickness
     if (requestedThickness === undefined) continue
 
-    const connectedPcbPorts = pcbPorts.filter((pcbPort) =>
-      sourceTrace.connected_source_port_ids?.includes(pcbPort.source_port_id),
-    )
-    if (connectedPcbPorts.length < 2) continue
-
     // Source traces on a shared net may request different nominal widths.
     // Check only copper attributed to this request through its explicit owner.
     const relatedPcbTraces = pcbTraces.filter(
       (pcbTrace) => pcbTrace.source_trace_id === sourceTrace.source_trace_id,
     )
     if (relatedPcbTraces.length === 0) continue
+
+    const routedPcbPortIds = new Set<PcbPort["pcb_port_id"]>()
+    const endpointWires: Array<{ x: number; y: number; layer: string }> = []
+    for (const relatedPcbTrace of relatedPcbTraces) {
+      const firstPoint = relatedPcbTrace.route[0]
+      const lastPoint = relatedPcbTrace.route[relatedPcbTrace.route.length - 1]
+      if (firstPoint?.route_type === "wire") endpointWires.push(firstPoint)
+      if (lastPoint?.route_type === "wire") endpointWires.push(lastPoint)
+      for (const routePoint of relatedPcbTrace.route) {
+        if (routePoint.route_type !== "wire") continue
+        if (routePoint.start_pcb_port_id) {
+          routedPcbPortIds.add(routePoint.start_pcb_port_id)
+        }
+        if (routePoint.end_pcb_port_id) {
+          routedPcbPortIds.add(routePoint.end_pcb_port_id)
+        }
+      }
+    }
+    const connectedPcbPorts = pcbPorts.filter(
+      (pcbPort) =>
+        sourceTrace.connected_source_port_ids?.includes(
+          pcbPort.source_port_id,
+        ) ||
+        routedPcbPortIds.has(pcbPort.pcb_port_id) ||
+        endpointWires.some(
+          (endpoint) =>
+            pcbPort.layers.some((layer) => layer === endpoint.layer) &&
+            Math.hypot(pcbPort.x - endpoint.x, pcbPort.y - endpoint.y) < 1e-3,
+        ),
+    )
+    if (
+      connectedPcbPorts.length < 2 &&
+      (sourceTrace.connected_source_net_ids?.length ?? 0) === 0
+    ) {
+      continue
+    }
 
     let undersizedSegment:
       | {
