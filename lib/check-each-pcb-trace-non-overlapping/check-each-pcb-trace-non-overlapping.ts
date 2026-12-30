@@ -43,6 +43,7 @@ import {
   getCollidableBounds,
 } from "./getCollidableBounds"
 import { getPcbPortIdsConnectedToTraces } from "./getPcbPortIdsConnectedToTraces"
+import { getRouteViaContacts } from "./get-route-via-contacts"
 
 type PcbComponentConnectionElement = PcbPort | PcbSmtPad | PcbPlatedHole
 
@@ -368,6 +369,30 @@ export function checkEachPcbTraceNonOverlapping(
         })
       }
     }
+  }
+  for (const { owner, trace, gap, routeIndex, center } of getRouteViaContacts(
+    circuitJson,
+    pcbTraces,
+    pcbTraceSegments,
+    spatialIndex,
+    connMap,
+    minClearance,
+  )) {
+    errors.push({
+      type: "pcb_trace_error",
+      error_type: "pcb_trace_error",
+      message: constructErrorMessage(
+        getReadableName(trace.pcb_trace_id),
+        `the via on ${getReadableName(owner.pcb_trace_id)}`,
+        gap,
+      ),
+      pcb_trace_id: trace.pcb_trace_id,
+      source_trace_id: trace.source_trace_id ?? "",
+      pcb_trace_error_id: `overlap_${trace.pcb_trace_id}_${owner.pcb_trace_id}_via_${routeIndex}`,
+      pcb_component_ids: [],
+      pcb_port_ids: getPcbPortIdsConnectedToTraces([trace, owner]),
+      center,
+    })
   }
   return errors
 }
