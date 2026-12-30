@@ -6,7 +6,11 @@ import {
 import { checkPcbTraceSelfShorts } from "../check-pcb-trace-self-shorts"
 import { cju } from "@tscircuit/circuit-json-util"
 import { getPrimaryId } from "@tscircuit/circuit-json-util"
-import { segmentToSegmentMinDistance } from "@tscircuit/math-utils"
+import {
+  type Point,
+  pointToSegmentDistance,
+  segmentToSegmentMinDistance,
+} from "@tscircuit/math-utils"
 import type {
   AnyCircuitElement,
   PcbPlatedHole,
@@ -52,6 +56,26 @@ const getPcbComponentConnectionElementId = (
   if (element.type === "pcb_port") return element.pcb_port_id
   if (element.type === "pcb_smtpad") return element.pcb_smtpad_id
   return element.pcb_plated_hole_id
+}
+
+function centerlineDistance(a: Point, b: Point, c: Point, d: Point) {
+  // Copper bounds can intersect even when the centerline boxes are disjoint.
+  // In that case a crossing is impossible. Measure from the endpoints to
+  // avoid roundoff in the orientation test for collinear diagonal traces.
+  if (
+    Math.max(a.x, b.x) < Math.min(c.x, d.x) ||
+    Math.max(c.x, d.x) < Math.min(a.x, b.x) ||
+    Math.max(a.y, b.y) < Math.min(c.y, d.y) ||
+    Math.max(c.y, d.y) < Math.min(a.y, b.y)
+  ) {
+    return Math.min(
+      pointToSegmentDistance(a, c, d),
+      pointToSegmentDistance(b, c, d),
+      pointToSegmentDistance(c, a, b),
+      pointToSegmentDistance(d, a, b),
+    )
+  }
+  return segmentToSegmentMinDistance(a, b, c, d)
 }
 
 export function checkEachPcbTraceNonOverlapping(
@@ -188,7 +212,7 @@ export function checkEachPcbTraceNonOverlapping(
     const bounds = getCollidableBounds(segmentA)
     const nearbyObjects = spatialIndex.getObjectsInBounds(
       bounds,
-      requiredMargin + segmentA.thickness / 2,
+      requiredMargin,
     )
     if (segmentA.x1 === segmentA.x2 && segmentA.y1 === segmentA.y2) continue
 
@@ -218,7 +242,7 @@ export function checkEachPcbTraceNonOverlapping(
           continue
 
         const gap =
-          segmentToSegmentMinDistance(
+          centerlineDistance(
             { x: segmentA.x1, y: segmentA.y1 },
             { x: segmentA.x2, y: segmentA.y2 },
             { x: segmentB.x1, y: segmentB.y1 },

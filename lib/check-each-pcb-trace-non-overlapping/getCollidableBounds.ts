@@ -57,11 +57,14 @@ export const getCollidableBounds = (collidable: Collidable): Bounds => {
     }
   }
   if (collidable.type === "pcb_trace_segment") {
+    // Index the copper, including the round ends. A centerline-only index
+    // misses contacts when the other trace's radius spans a bucket boundary.
+    const radius = collidable.thickness / 2
     return {
-      minX: Math.min(collidable.x1, collidable.x2),
-      minY: Math.min(collidable.y1, collidable.y2),
-      maxX: Math.max(collidable.x1, collidable.x2),
-      maxY: Math.max(collidable.y1, collidable.y2),
+      minX: Math.min(collidable.x1, collidable.x2) - radius,
+      minY: Math.min(collidable.y1, collidable.y2) - radius,
+      maxX: Math.max(collidable.x1, collidable.x2) + radius,
+      maxY: Math.max(collidable.y1, collidable.y2) + radius,
     }
   }
 
