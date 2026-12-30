@@ -9,6 +9,10 @@ import {
 import { getClosestPointBetweenSegments } from "./check-each-pcb-trace-non-overlapping/getClosestPointBetweenSegments"
 import type { PcbTraceSegment } from "./check-each-pcb-trace-non-overlapping/getCollidableBounds"
 import { getPcbPortIdsConnectedToTraces } from "./check-each-pcb-trace-non-overlapping/getPcbPortIdsConnectedToTraces"
+import {
+  findViaToViaSelfShort,
+  type ResolvedRouteVia,
+} from "./check-pcb-trace-self-shorts/find-via-to-via-self-short"
 
 type Segment = PcbTraceSegment & {
   startDistance: number
@@ -169,6 +173,7 @@ export function checkPcbTraceSelfShorts(
           .slice(0, board ? Math.max(0, board.num_layers - 2) : undefined),
         ...(board?.num_layers === 1 ? [] : ["bottom"]),
       ]
+      const resolvedVias: ResolvedRouteVia[] = []
       vias: for (let i = 0; i < trace.route.length; i++) {
         const point = trace.route[i]!
         if (point.route_type !== "via") continue
@@ -195,6 +200,13 @@ export function checkPcbTraceSelfShorts(
           (from >= 0 && to >= 0
             ? stack.slice(Math.min(from, to), Math.max(from, to) + 1)
             : [])
+        resolvedVias.push({
+          routeIndex: i,
+          x: point.x,
+          y: point.y,
+          diameter,
+          layers,
+        })
         const localSegments = getLocalViaSegmentIndices({
           trace,
           viaIndex: i,
@@ -222,6 +234,10 @@ export function checkPcbTraceSelfShorts(
           shortCenter = getClosestPointBetweenSegments(segment, viaSegment)
           break vias
         }
+      }
+      if (!shortCenter && resolvedVias.length >= 2) {
+        shortCenter =
+          findViaToViaSelfShort({ trace, vias: resolvedVias }) ?? undefined
       }
     }
     if (shortCenter) {
