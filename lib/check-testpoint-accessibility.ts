@@ -4,6 +4,7 @@ import type {
   PcbComponent,
   PcbCourtyardCircle,
   PcbCourtyardOutline,
+  PcbCourtyardPill,
   PcbCourtyardPolygon,
   PcbCourtyardRect,
   PcbPlacementError,
@@ -14,6 +15,7 @@ import { getReadableNameForComponent } from "./util/get-readable-names"
 type CourtyardElement =
   | PcbCourtyardCircle
   | PcbCourtyardOutline
+  | PcbCourtyardPill
   | PcbCourtyardPolygon
   | PcbCourtyardRect
 
@@ -22,6 +24,7 @@ const isCourtyardElement = (
 ): element is CourtyardElement =>
   element.type === "pcb_courtyard_circle" ||
   element.type === "pcb_courtyard_outline" ||
+  element.type === "pcb_courtyard_pill" ||
   element.type === "pcb_courtyard_polygon" ||
   element.type === "pcb_courtyard_rect"
 
@@ -47,10 +50,27 @@ const isPointInsideCourtyard = (
     )
   }
 
+  if (courtyard.type === "pcb_courtyard_pill") {
+    const halfW = courtyard.width / 2
+    const halfH = courtyard.height / 2
+    if (halfW <= 0 || halfH <= 0) return false
+    const dx = Math.abs(point.x - courtyard.center.x)
+    const dy = Math.abs(point.y - courtyard.center.y)
+    if (dx > halfW || dy > halfH) return false
+    const radius = Math.max(0, Math.min(courtyard.radius, halfW, halfH))
+    const innerHalfW = halfW - radius
+    const innerHalfH = halfH - radius
+    if (dx <= innerHalfW || dy <= innerHalfH) return true
+    const cornerDx = dx - innerHalfW
+    const cornerDy = dy - innerHalfH
+    return cornerDx * cornerDx + cornerDy * cornerDy <= radius * radius + 1e-12
+  }
+
   const polygon =
     courtyard.type === "pcb_courtyard_polygon"
       ? courtyard.points
       : courtyard.outline
+  if (polygon.length < 3) return false
   return isPointInsidePolygon(point, polygon)
 }
 
@@ -103,6 +123,13 @@ export function checkTestPointAccessibility(
       element.type === "pcb_component" &&
       sourceTestPointIds.has(element.source_component_id),
   )
+  const pcbComponentsById = new Map<string, PcbComponent>(
+    circuitJson.flatMap((element) =>
+      element.type === "pcb_component"
+        ? [[element.pcb_component_id, element] as const]
+        : [],
+    ),
+  )
   const courtyards = circuitJson.filter(isCourtyardElement)
   const errors: PcbPlacementError[] = []
   const reportedComponentPairs = new Set<string>()
@@ -111,6 +138,9 @@ export function checkTestPointAccessibility(
     for (const courtyard of courtyards) {
       if (courtyard.pcb_component_id === testPoint.pcb_component_id) continue
       if (courtyard.layer !== testPoint.layer) continue
+      if (pcbComponentsById.get(courtyard.pcb_component_id)?.do_not_place) {
+        continue
+      }
       if (!isPointInsideCourtyard(testPoint.center, courtyard)) continue
 
       const componentPair = `${testPoint.pcb_component_id}:${courtyard.pcb_component_id}`
