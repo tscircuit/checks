@@ -35,6 +35,7 @@ import {
   checkPcbBendZonePlacement,
   checkPcbBendZoneTraces,
 } from "./check-pcb-bend-zones"
+import { checkPcbMinBendRadius } from "./check-pcb-bend-radius"
 import { checkPcbTraceLengths } from "./check-pcb-trace-lengths"
 import { checkPcbTraceViaCounts } from "./check-pcb-trace-via-counts"
 import { checkPinMustBeConnected } from "./check-pin-must-be-connected"
@@ -73,6 +74,7 @@ export async function runAllPlacementChecks(
     }),
     ...checkPcbCopperOverKeepout(circuitJson),
     ...checkPcbBendZonePlacement(circuitJson),
+    ...checkPcbMinBendRadius(circuitJson),
     ...checkPcbCourtyardOverKeepout(circuitJson),
     ...checkPcbComponentOverlap(circuitJson),
     ...checkPcbComponentsMissingCourtyard(circuitJson),
