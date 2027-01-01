@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import { Circuit } from "@tscircuit/core"
+import { pcb_port_not_connected_error } from "circuit-json"
 import { convertCircuitJsonToPcbSvg } from "circuit-to-svg"
 import { runAllRoutingChecks } from "lib/run-all-checks"
 import { getReadableNameForPort } from "lib/util/get-readable-names"
@@ -20,7 +21,12 @@ function groundPour(left: number, right: number) {
   )
 }
 
-export default function GroundBoard({ split = true }: { split?: boolean }) {
+type GroundBoardProps = { split?: boolean; viaOnly?: boolean }
+
+export default function GroundBoard({
+  split = true,
+  viaOnly = false,
+}: GroundBoardProps) {
   return (
     <board width={18} height={8} routeRemaining={false} schematicDisabled>
       <net name="GND" isGroundNet />
@@ -29,7 +35,7 @@ export default function GroundBoard({ split = true }: { split?: boolean }) {
       <trace from="J1.2" to="net.GND" />
       <capacitor name="C15" capacitance="220nF" footprint="0603" pcbX={3} />
       <trace name="VCC" from="J1.3" to="C15.1" pcbStraightLine />
-      <trace from="C15.2" to="net.GND" />
+      {!viaOnly && <trace from="C15.2" to="net.GND" />}
       <via
         name="V1"
         pcbX={6}
@@ -68,22 +74,22 @@ export default function GroundBoard({ split = true }: { split?: boolean }) {
   )
 }
 
-async function render(split: boolean) {
+async function render(props: GroundBoardProps = {}) {
   // Run the local checks once, independently of the version bundled with core.
   const circuit = new Circuit({ platform: { routingDrcChecksDisabled: true } })
-  circuit.add(<GroundBoard split={split} />)
+  circuit.add(<GroundBoard {...props} />)
   await circuit.renderUntilSettled()
   const json = circuit.getCircuitJson()
   return { json, errors: await runAllRoutingChecks(json) }
 }
 
 test("one continuous bottom GND pour connects J1 to C15 through V1", async () => {
-  const { errors } = await render(false)
+  const { errors } = await render({ split: false })
   expect(errors).toEqual([])
 })
 
 test("split GND pour with a trace from C15 to an isolated via", async () => {
-  const { json, errors } = await render(true)
+  const { json, errors } = await render()
   expect(json.filter((e) => e.type === "pcb_copper_pour")).toHaveLength(2)
   expect(json.filter((e) => e.type === "pcb_via")).toHaveLength(1)
   expect(json.filter((e) => e.type === "pcb_trace")).toHaveLength(2)
@@ -101,11 +107,21 @@ test("split GND pour with a trace from C15 to an isolated via", async () => {
   ).toMatchSvgSnapshot(import.meta.path)
 })
 
-test.failing("the split GND diagnostic identifies C15.pin2", async () => {
-  const { json, errors } = await render(true)
-  const ports = errors
-    .filter((e) => e.type === "pcb_port_not_connected_error")
-    .flatMap((e) => e.pcb_port_ids)
-    .map((id) => getReadableNameForPort(json, id))
-  expect(ports).toContain("C15.pin2")
+test("the split GND diagnostic identifies only C15.pin2", async () => {
+  const { json, errors } = await render()
+  expect(errors).toHaveLength(1)
+  const error = pcb_port_not_connected_error.parse(errors[0])
+  expect(
+    error.pcb_port_ids.map((id) => getReadableNameForPort(json, id)),
+  ).toEqual(["C15.pin2"])
+  expect(error.message).toBe(
+    "Port [C15.pin2] is on a disconnected copper pour for net [GND].",
+  )
+})
+
+test("a pin assigned to GND only through the via is checked once", async () => {
+  const { errors } = await render({ viaOnly: true })
+  expect(errors).toHaveLength(1)
+  expect(errors[0].message).toContain("C15.pin2")
+  expect((await render({ split: false, viaOnly: true })).errors).toEqual([])
 })

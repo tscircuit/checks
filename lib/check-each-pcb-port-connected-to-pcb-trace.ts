@@ -1,4 +1,8 @@
-import { getReadableNameForTrace } from "lib/util/get-readable-names"
+import {
+  getReadableNameForElementId,
+  getReadableNameForPort,
+  getReadableNameForTrace,
+} from "lib/util/get-readable-names"
 import { getTracePortLayerMismatches } from "./util/trace-port-layer-connectivity"
 import { createIndexedPcbConnectivityMap } from "lib/util/create-indexed-pcb-connectivity-map"
 import type {
@@ -14,7 +18,6 @@ import {
   type PcbConnectivityMap,
   type ConnectivityMap,
 } from "circuit-json-to-connectivity-map"
-import { getReadableNameForPort } from "./util/get-readable-names"
 import { getCopperPourConnectivity } from "./copper-pour-connectivity/get-copper-pour-connectivity"
 
 function checkEachPcbPortConnectedToPcbTraces(
@@ -22,9 +25,11 @@ function checkEachPcbPortConnectedToPcbTraces(
   {
     connMap,
     pcbConnectivityMap,
+    pourConnectivity,
   }: {
     connMap?: ConnectivityMap
     pcbConnectivityMap?: PcbConnectivityMap
+    pourConnectivity?: ReturnType<typeof getCopperPourConnectivity>
   } = {},
 ): PcbPortNotConnectedError[] {
   addStartAndEndPortIdsIfMissing(circuitJson)
@@ -55,7 +60,6 @@ function checkEachPcbPortConnectedToPcbTraces(
   const connectivityMap =
     connMap ?? getFullConnectivityMapFromCircuitJson(circuitJson)
   pcbConnectivityMap ??= createIndexedPcbConnectivityMap(circuitJson)
-  let pourConnectivity: ReturnType<typeof getCopperPourConnectivity> | undefined
   const getPourConnectivity = () =>
     (pourConnectivity ??= getCopperPourConnectivity(
       circuitJson,
@@ -72,6 +76,40 @@ function checkEachPcbPortConnectedToPcbTraces(
     sourceNets.map((sourceNet) => [sourceNet.source_net_id, sourceNet.name]),
   )
 
+  // A pin can be named by both a port-to-net trace and a trace to a via.
+  // Check it once, before either form can pass on local attachment alone.
+  let splitPorts: Map<string, "main" | "disconnected"> | undefined
+  if (
+    circuitJson.filter((e) => e.type === "pcb_copper_pour" && e.source_net_id)
+      .length > 1
+  ) {
+    const netByPort = new Map<string, string>()
+    for (const trace of sourceTraces) {
+      const netId = trace.connected_source_net_ids?.[0]
+      if (!netId) continue
+      for (const sourceId of trace.connected_source_port_ids) {
+        const port = sourcePortToPcbPort.get(sourceId)
+        if (port) netByPort.set(port.pcb_port_id, netId)
+      }
+    }
+    splitPorts = getPourConnectivity().getSplitPourPorts(netByPort)
+    for (const port of pcbPorts) {
+      const id = port.pcb_port_id
+      if (splitPorts.get(id) !== "disconnected") continue
+      const name = getReadableNameForPort(circuitJson, id)
+      const net = getReadableNameForElementId(circuitJson, netByPort.get(id)!)
+      errors.push({
+        type: "pcb_port_not_connected_error",
+        error_type: "pcb_port_not_connected_error",
+        pcb_port_not_connected_error_id: `disconnected_pour_${id}`,
+        pcb_port_ids: [id],
+        pcb_component_ids: port.pcb_component_id ? [port.pcb_component_id] : [],
+        subcircuit_id: port.subcircuit_id,
+        message: `Port [${name}] is on a disconnected copper pour for net [${net}].`,
+      })
+    }
+  }
+
   // Process each source trace
   for (const sourceTrace of sourceTraces) {
     const connectedSourcePortIds = sourceTrace.connected_source_port_ids
@@ -81,7 +119,7 @@ function checkEachPcbPortConnectedToPcbTraces(
       sourceTrace.connected_source_net_ids.length > 0
     ) {
       const pcbPort = sourcePortToPcbPort.get(connectedSourcePortIds[0])
-      if (!pcbPort) continue
+      if (!pcbPort || splitPorts?.has(pcbPort.pcb_port_id)) continue
 
       const connectedPcbTraces = pcbConnectivityMap.getAllTracesConnectedToPort(
         pcbPort.pcb_port_id,

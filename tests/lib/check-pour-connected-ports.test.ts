@@ -322,9 +322,70 @@ test("separate named-net islands remain disconnected", () => {
   expect(disconnectedPorts(circuitJson)).toEqual(["port0", "port1"])
 })
 
+test("local traces on both sides of a split pour do not bridge the gap", () => {
+  const { circuitJson, pour, pads } = fixture()
+  circuitJson.push(splitPour(pour))
+  for (const [i, { x }] of pads.entries()) {
+    circuitJson.push({
+      type: "pcb_trace",
+      pcb_trace_id: `stub${i}`,
+      source_trace_id: `trace${i}`,
+      route: [
+        { route_type: "wire", x, y: 0, width: 0.2, layer: "top" },
+        { route_type: "wire", x, y: 1, width: 0.2, layer: "top" },
+      ],
+    })
+  }
+  expect(disconnectedPorts(circuitJson)).toEqual(["port0", "port1"])
+  expect(disconnectedPorts(circuitJson.toReversed())).toEqual([
+    "port0",
+    "port1",
+  ])
+  circuitJson.push(copperBridge(0.75))
+  expect(disconnectedPorts(circuitJson)).toEqual([])
+})
+
+test("split pours use readable fallbacks for unnamed pins and nets", () => {
+  const { circuitJson, pour } = fixture()
+  circuitJson.push(splitPour(pour))
+  for (const e of circuitJson) {
+    if (e.type === "source_net" || e.type === "source_component") e.name = ""
+    if (e.type === "source_port") {
+      e.name = ""
+      delete e.pin_number
+    }
+  }
+  const errors = checkEachPcbPortConnectedToPcbTraces(circuitJson)
+  expect(errors).toHaveLength(2)
+  expect(errors[0].message).toBe(
+    "Port [unnamed port] is on a disconnected copper pour for net [unnamed net].",
+  )
+})
+
 test("a continuous copper bridge joins separate named-net islands", () => {
   const { circuitJson, pour } = fixture()
   circuitJson.push(splitPour(pour), copperBridge(0.75))
+  expect(disconnectedPorts(circuitJson)).toEqual([])
+})
+
+test("declared internal pin connections can bridge two GND pours", () => {
+  const { circuitJson, pour } = fixture()
+  circuitJson.push(splitPour(pour))
+  const component = circuitJson.find((e) => e.type === "source_component")!
+  const sourcePorts = circuitJson.filter((e) => e.type === "source_port")
+  sourcePorts[1].source_component_id = component.source_component_id
+  sourcePorts[1].pin_number = 2
+  const pins = sourcePorts.map((e) => e.source_port_id)
+  component.internally_connected_source_port_ids = [pins]
+  expect(disconnectedPorts(circuitJson)).toEqual([])
+  delete component.internally_connected_source_port_ids
+  expect(disconnectedPorts(circuitJson)).toEqual(["port0", "port1"])
+  circuitJson.push({
+    type: "source_component_internal_connection",
+    source_component_internal_connection_id: "link",
+    source_component_id: component.source_component_id,
+    source_port_ids: pins,
+  })
   expect(disconnectedPorts(circuitJson)).toEqual([])
 })
 
