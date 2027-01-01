@@ -58,8 +58,8 @@ export function getCopperPourConnectivity(
   const tolerance = 1e-7 * scale
   const copperPolygonsTouch = createCopperPolygonContactTester(tolerance)
   const conductors: Conductor[] = []
-  const pouredNets = new Map<NetId, SourceNet["source_net_id"]>()
   const padPortIds = new Set<PcbPortId>()
+  const pouredNets = new Set<NetId>()
   const netForId = (id: string) => connectivity.getNetConnectedToId(id)
   const add = (conductor: Conductor) => {
     if (!conductor.polygon.isEmpty()) {
@@ -72,7 +72,7 @@ export function getCopperPourConnectivity(
   for (const pour of circuitJson) {
     if (pour.type !== "pcb_copper_pour" || !pour.source_net_id) continue
     const netId = netForId(pour.source_net_id) ?? pour.source_net_id
-    pouredNets.set(netId, pour.source_net_id)
+    pouredNets.add(netId)
     add({
       polygon: getPourPolygon(pour),
       layers: [pour.layer],
@@ -230,12 +230,12 @@ export function getCopperPourConnectivity(
     ),
   )
   return {
-    getSplitPourNets() {
-      const splitNets = new Map<SourceNet["source_net_id"], PcbPortId[][]>()
-      for (const [netId, source_net_id] of pouredNets) {
-        // Vias join copper but their layer ports are not component pins.
+    getSplitPourConnections() {
+      const connections = new Map<PcbPortId, boolean>()
+      for (const ports of portsByNet.values()) {
+        // Via endpoints can join pours, but only a pad supplies a peer pin.
         const islands = new Map<Conductor, PcbPortId[]>()
-        for (const portId of portsByNet.get(netId) ?? []) {
+        for (const portId of ports) {
           const roots = rootsByPort.get(portId)
           if (!padPortIds.has(portId) || roots?.size !== 1) continue
           const [root] = roots
@@ -243,10 +243,17 @@ export function getCopperPourConnectivity(
           pins.push(portId)
           islands.set(conductors[root], pins)
         }
-        if (islands.size > 1)
-          splitNets.set(source_net_id, [...islands.values()])
+        if (islands.size < 2) continue
+        // A lone pin has no path to a peer. If several groups have peers,
+        // the net is split between them and each group must be reported.
+        const groups = [...islands.values()]
+        const linked = groups.filter((pins) => pins.length > 1)
+        for (const pins of groups) {
+          const connected = linked.length === 1 && pins === linked[0]
+          for (const portId of pins) connections.set(portId, connected)
+        }
       }
-      return splitNets
+      return connections
     },
     getIsolatedPours(): PcbCopperPour[] {
       return conductors.flatMap((conductor, i) =>

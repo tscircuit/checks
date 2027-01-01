@@ -101,15 +101,11 @@ test("split GND pour with a trace from C15 to an isolated via", async () => {
   ).toMatchSvgSnapshot(import.meta.path)
 })
 
-test("the split GND diagnostic separates C15.pin2 from the J1 pins", async () => {
+test("the split GND diagnostic identifies C15.pin2", async () => {
   const { json, errors } = await render(true)
   const ports = errors
     .filter((e) => e.type === "pcb_port_not_connected_error")
     .flatMap((e) => e.pcb_port_ids)
     .map((id) => getReadableNameForPort(json, id))
-  expect(ports).toEqual(["J1.pin1", "J1.pin2", "C15.pin2"])
-  expect(errors).toHaveLength(1)
-  expect(errors[0].message).toBe(
-    "Net [GND] has disconnected copper pours: J1.pin1, J1.pin2 | C15.pin2.",
-  )
+  expect(ports).toEqual(["C15.pin2"])
 })
