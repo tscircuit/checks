@@ -19,13 +19,7 @@ import { getCopperPourConnectivity } from "./copper-pour-connectivity/get-copper
  */
 function checkSourceTracesHavePcbTraces(
   circuitJson: AnyCircuitElement[],
-  {
-    connMap,
-    pourConnectivity,
-  }: {
-    connMap?: ConnectivityMap
-    pourConnectivity?: ReturnType<typeof getCopperPourConnectivity>
-  } = {},
+  { connMap }: { connMap?: ConnectivityMap } = {},
 ): PcbTraceMissingError[] {
   const errors: PcbTraceMissingError[] = []
   const sourceTraces = circuitJson.filter(
@@ -42,6 +36,7 @@ function checkSourceTracesHavePcbTraces(
   )
   const connectivityMap =
     connMap ?? getFullConnectivityMapFromCircuitJson(circuitJson)
+  let pourConnectivity: ReturnType<typeof getCopperPourConnectivity> | undefined
   const getPourConnectivity = () =>
     (pourConnectivity ??= getCopperPourConnectivity(
       circuitJson,

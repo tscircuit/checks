@@ -25,11 +25,9 @@ function checkEachPcbPortConnectedToPcbTraces(
   {
     connMap,
     pcbConnectivityMap,
-    pourConnectivity,
   }: {
     connMap?: ConnectivityMap
     pcbConnectivityMap?: PcbConnectivityMap
-    pourConnectivity?: ReturnType<typeof getCopperPourConnectivity>
   } = {},
 ): PcbPortNotConnectedError[] {
   addStartAndEndPortIdsIfMissing(circuitJson)
@@ -60,6 +58,7 @@ function checkEachPcbPortConnectedToPcbTraces(
   const connectivityMap =
     connMap ?? getFullConnectivityMapFromCircuitJson(circuitJson)
   pcbConnectivityMap ??= createIndexedPcbConnectivityMap(circuitJson)
+  let pourConnectivity: ReturnType<typeof getCopperPourConnectivity> | undefined
   const getPourConnectivity = () =>
     (pourConnectivity ??= getCopperPourConnectivity(
       circuitJson,
@@ -67,7 +66,7 @@ function checkEachPcbPortConnectedToPcbTraces(
     ))
 
   // Create a map from source_port_id to pcb_port for quick lookup
-  const sourcePortToPcbPort = new Map<string, PcbPort>()
+  const sourcePortToPcbPort = new Map<PcbPort["source_port_id"], PcbPort>()
   for (const pcbPort of pcbPorts) {
     sourcePortToPcbPort.set(pcbPort.source_port_id, pcbPort)
   }
@@ -76,36 +75,38 @@ function checkEachPcbPortConnectedToPcbTraces(
     sourceNets.map((sourceNet) => [sourceNet.source_net_id, sourceNet.name]),
   )
 
-  // A pin can be named by both a port-to-net trace and a trace to a via.
-  // Check it once, before either form can pass on local attachment alone.
-  let splitPorts: Map<string, "main" | "disconnected"> | undefined
-  if (
-    circuitJson.filter((e) => e.type === "pcb_copper_pour" && e.source_net_id)
-      .length > 1
-  ) {
-    const netByPort = new Map<string, string>()
-    for (const trace of sourceTraces) {
-      const netId = trace.connected_source_net_ids?.[0]
-      if (!netId) continue
-      for (const sourceId of trace.connected_source_port_ids) {
-        const port = sourcePortToPcbPort.get(sourceId)
-        if (port) netByPort.set(port.pcb_port_id, netId)
+  // Local traces can terminate on separate pours. Report the physical groups
+  // once per net before checking individual trace attachments.
+  const splitPortIds = new Set<PcbPort["pcb_port_id"]>()
+  const pours = circuitJson.filter(
+    (e) => e.type === "pcb_copper_pour" && e.source_net_id,
+  )
+  if (pours.length > 1) {
+    const splitNets = getPourConnectivity().getSplitPourNets()
+    for (const [source_net_id, islands] of splitNets) {
+      const pcb_port_ids = islands.flat()
+      const componentIds = new Set<NonNullable<PcbPort["pcb_component_id"]>>()
+      for (const portId of pcb_port_ids) {
+        splitPortIds.add(portId)
+        const port = pcbConnectivityMap.portIdToElm.get(portId)
+        if (port?.pcb_component_id) componentIds.add(port.pcb_component_id)
       }
-    }
-    splitPorts = getPourConnectivity().getSplitPourPorts(netByPort)
-    for (const port of pcbPorts) {
-      const id = port.pcb_port_id
-      if (splitPorts.get(id) !== "disconnected") continue
-      const name = getReadableNameForPort(circuitJson, id)
-      const net = getReadableNameForElementId(circuitJson, netByPort.get(id)!)
+      const netName = getReadableNameForElementId(circuitJson, source_net_id)
+      // Keep the message short on large planes. All pins remain in pcb_port_ids.
+      const groups = islands.map((pins) => {
+        const names = pins
+          .slice(0, 2)
+          .map((portId) => getReadableNameForPort(circuitJson, portId))
+          .join(", ")
+        return pins.length > 2 ? `${names} and ${pins.length - 2} more` : names
+      })
       errors.push({
         type: "pcb_port_not_connected_error",
         error_type: "pcb_port_not_connected_error",
-        pcb_port_not_connected_error_id: `disconnected_pour_${id}`,
-        pcb_port_ids: [id],
-        pcb_component_ids: port.pcb_component_id ? [port.pcb_component_id] : [],
-        subcircuit_id: port.subcircuit_id,
-        message: `Port [${name}] is on a disconnected copper pour for net [${net}].`,
+        pcb_port_not_connected_error_id: `disconnected_pour_${source_net_id}`,
+        pcb_port_ids,
+        pcb_component_ids: [...componentIds],
+        message: `Net [${netName}] has disconnected copper pours: ${groups.join(" | ")}.`,
       })
     }
   }
@@ -119,7 +120,7 @@ function checkEachPcbPortConnectedToPcbTraces(
       sourceTrace.connected_source_net_ids.length > 0
     ) {
       const pcbPort = sourcePortToPcbPort.get(connectedSourcePortIds[0])
-      if (!pcbPort || splitPorts?.has(pcbPort.pcb_port_id)) continue
+      if (!pcbPort || splitPortIds.has(pcbPort.pcb_port_id)) continue
 
       const connectedPcbTraces = pcbConnectivityMap.getAllTracesConnectedToPort(
         pcbPort.pcb_port_id,

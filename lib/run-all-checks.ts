@@ -6,7 +6,6 @@ import { createIndexedPcbConnectivityMap } from "lib/util/create-indexed-pcb-con
 import { getFullConnectivityMapFromCircuitJson } from "circuit-json-to-connectivity-map"
 import { addStartAndEndPortIdsIfMissing } from "./add-start-and-end-port-ids-if-missing"
 import { checkCopperPourIslands } from "./check-copper-pour-islands"
-import { getCopperPourConnectivity } from "./copper-pour-connectivity/get-copper-pour-connectivity"
 import { checkCopperPourShorts } from "./check-copper-pour-shorts"
 import { checkPcbBusLengthSkew } from "./check-pcb-bus-length-skew"
 import { consolidatePcbOverlapErrors } from "./consolidate-pcb-overlap-errors"
@@ -119,16 +118,9 @@ export async function runAllRoutingChecks(circuitJson: AnyCircuitElement[]) {
   // Infer endpoint IDs before taking connectivity snapshots. Keep these maps
   // local to this pass so edits to the same circuit array cannot leave stale data.
   addStartAndEndPortIdsIfMissing(circuitJson)
-  const connMap = getFullConnectivityMapFromCircuitJson(circuitJson)
   const connectivity = {
-    connMap,
+    connMap: getFullConnectivityMapFromCircuitJson(circuitJson),
     pcbConnectivityMap: createIndexedPcbConnectivityMap(circuitJson),
-    // Port, trace and island checks share the same polygon intersections.
-    pourConnectivity: circuitJson.some(
-      (e) => e.type === "pcb_copper_pour" && e.source_net_id,
-    )
-      ? getCopperPourConnectivity(circuitJson, connMap)
-      : undefined,
   }
   return [
     ...checkEachPcbPortConnectedToPcbTraces(circuitJson, connectivity),

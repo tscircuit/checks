@@ -45,8 +45,7 @@ const getRouteEndpoint = (point: PcbTraceRoutePoint, side: "start" | "end") => {
 
 /** Physical pour connectivity in board-world mm (+X right, +Y up).
  * Only touching copper on a common layer forms an edge. Plated pads and vias
- * bridge their emitted layers. Explicit internal pin connections also carry
- * current, but logical net membership alone never joins islands.
+ * bridge their emitted layers; logical net membership never joins islands.
  * Trace segments, including interpolated widths, can connect pours. Only
  * emitted plated barrels bridge layers; logical route IDs never join islands.
  */
@@ -59,8 +58,8 @@ export function getCopperPourConnectivity(
   const tolerance = 1e-7 * scale
   const copperPolygonsTouch = createCopperPolygonContactTester(tolerance)
   const conductors: Conductor[] = []
-  const padPorts = new Set<PcbPortId>()
-  const pouredNets = new Set<NetId>()
+  const pouredNets = new Map<NetId, SourceNet["source_net_id"]>()
+  const padPortIds = new Set<PcbPortId>()
   const netForId = (id: string) => connectivity.getNetConnectedToId(id)
   const add = (conductor: Conductor) => {
     if (!conductor.polygon.isEmpty()) {
@@ -73,7 +72,7 @@ export function getCopperPourConnectivity(
   for (const pour of circuitJson) {
     if (pour.type !== "pcb_copper_pour" || !pour.source_net_id) continue
     const netId = netForId(pour.source_net_id) ?? pour.source_net_id
-    pouredNets.add(netId)
+    pouredNets.set(netId, pour.source_net_id)
     add({
       polygon: getPourPolygon(pour),
       layers: [pour.layer],
@@ -132,7 +131,7 @@ export function getCopperPourConnectivity(
       const netId = netForId(getPrimaryId(copper))
       if (!netId || !pouredNets.has(netId)) continue
       if (copper.type !== "pcb_via" && copper.pcb_port_id)
-        padPorts.add(copper.pcb_port_id)
+        padPortIds.add(copper.pcb_port_id)
       if (copper.type === "pcb_smtpad") {
         add({
           polygon: getSmtPadPolygon(copper),
@@ -204,40 +203,6 @@ export function getCopperPourConnectivity(
         parent[find(j)] = find(i)
     }
   }
-  // A component can explicitly bridge two islands through its pins.
-  // Keep these links within the same net, just like the copper contacts.
-  const internalGroups = circuitJson.flatMap((e) => {
-    if (e.type === "source_component_internal_connection")
-      return [e.source_port_ids]
-    if (e.type === "source_component")
-      return e.internally_connected_source_port_ids ?? []
-    return []
-  })
-  if (internalGroups.length) {
-    const sourceByPort = new Map(
-      circuitJson
-        .filter((e) => e.type === "pcb_port")
-        .map((e) => [e.pcb_port_id, e.source_port_id]),
-    )
-    const byPin = new Map<string, number[]>()
-    for (const [i, conductor] of conductors.entries()) {
-      for (const id of conductor.portIds ?? []) {
-        const pin = sourceByPort.get(id)
-        if (pin) byPin.set(pin, [...(byPin.get(pin) ?? []), i])
-      }
-    }
-    for (const group of internalGroups) {
-      const byNet = new Map<NetId, number>()
-      for (const pin of group) {
-        for (const index of byPin.get(pin) ?? []) {
-          const net = conductors[index].netId
-          const first = byNet.get(net)
-          if (first === undefined) byNet.set(net, index)
-          else parent[find(index)] = find(first)
-        }
-      }
-    }
-  }
   const pourRoots = new Set(
     conductors.flatMap((c, i) => (c.isPour ? [find(i)] : [])),
   )
@@ -265,36 +230,23 @@ export function getCopperPourConnectivity(
     ),
   )
   return {
-    // A local trace can end on a separate fragment of the intended net.
-    // Count each component pin once. Via layer ports carry connectivity,
-    // but do not make an island with one component pin the main pour.
-    getSplitPourPorts(netByPort: ReadonlyMap<PcbPortId, string>) {
-      const result = new Map<PcbPortId, "main" | "disconnected">()
-      if (pourRoots.size < 2) return result
-      for (const [netId, ports] of portsByNet) {
-        const islands = new Map<number, PcbPortId[]>()
-        for (const port of ports) {
-          const net = netByPort.get(port)
-          if (!net || netForId(net) !== netId || !padPorts.has(port)) continue
-          const roots = rootsByPort.get(port)
-          if (!roots || roots.size !== 1) continue
+    getSplitPourNets() {
+      const splitNets = new Map<SourceNet["source_net_id"], PcbPortId[][]>()
+      for (const [netId, source_net_id] of pouredNets) {
+        // Vias join copper but their layer ports are not component pins.
+        const islands = new Map<Conductor, PcbPortId[]>()
+        for (const portId of portsByNet.get(netId) ?? []) {
+          const roots = rootsByPort.get(portId)
+          if (!padPortIds.has(portId) || roots?.size !== 1) continue
           const [root] = roots
-          if (conductors[root].netId !== netId) continue
-          const group = islands.get(root) ?? []
-          group.push(port)
-          islands.set(root, group)
+          const pins = islands.get(conductors[root]) ?? []
+          pins.push(portId)
+          islands.set(conductors[root], pins)
         }
-        if (islands.size < 2) continue
-        // Only suppress diagnostics on a strict majority. For an even
-        // split neither side is a better reference, so report both.
-        const groups = [...islands.values()]
-        const total = groups.reduce((sum, group) => sum + group.length, 0)
-        for (const group of groups) {
-          const status = group.length * 2 > total ? "main" : "disconnected"
-          for (const port of group) result.set(port, status)
-        }
+        if (islands.size > 1)
+          splitNets.set(source_net_id, [...islands.values()])
       }
-      return result
+      return splitNets
     },
     getIsolatedPours(): PcbCopperPour[] {
       return conductors.flatMap((conductor, i) =>

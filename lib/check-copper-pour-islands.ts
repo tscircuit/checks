@@ -16,18 +16,12 @@ import { getReadableNameForElementId } from "./util/get-readable-names"
  */
 export function checkCopperPourIslands(
   circuitJson: AnyCircuitElement[],
-  {
-    connMap,
-    pourConnectivity,
-  }: {
-    connMap?: ConnectivityMap
-    pourConnectivity?: ReturnType<typeof getCopperPourConnectivity>
-  } = {},
+  { connMap }: { connMap?: ConnectivityMap } = {},
 ): PcbCopperPourIsolatedWarning[] {
   if (!circuitJson.some((e) => e.type === "pcb_copper_pour" && e.source_net_id))
     return []
   connMap ??= getFullConnectivityMapFromCircuitJson(circuitJson)
-  return (pourConnectivity ?? getCopperPourConnectivity(circuitJson, connMap))
+  return getCopperPourConnectivity(circuitJson, connMap)
     .getIsolatedPours()
     .map((pour) => {
       const box = getPourPolygon(pour).box
