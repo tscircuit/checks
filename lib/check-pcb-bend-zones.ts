@@ -9,6 +9,7 @@ import type {
   PCBKeepout,
   PcbBend,
   PcbBoard,
+  PcbComponent,
   PcbPlacementError,
   PcbStiffener,
   PcbTraceError,
@@ -22,6 +23,105 @@ import {
 import { getPads, getPadToPadGap } from "./check-pad-clearance/common"
 
 const GEOMETRY_EPSILON = 1e-9
+const MAX_BEND_COMPONENT_SAG_MM = 0.01
+
+function getMinBendRadiusMultiplier(numLayers: number): number {
+  if (numLayers <= 1) return 6
+  if (numLayers === 2) return 10
+  return 20
+}
+
+function getMinBendRadius(board: PcbBoard): number | undefined {
+  if (
+    typeof board.thickness !== "number" ||
+    !Number.isFinite(board.thickness) ||
+    board.thickness <= 0 ||
+    typeof board.num_layers !== "number" ||
+    !Number.isFinite(board.num_layers) ||
+    board.num_layers < 1
+  )
+    return undefined
+  return getMinBendRadiusMultiplier(board.num_layers) * board.thickness
+}
+
+function formatMm(value: number): string {
+  return Number(value.toFixed(4)).toString()
+}
+
+/** Checks each active PCB bend radius against simplified IPC-2223 static
+ * minimums derived from board thickness and layer count (1-layer: 6x,
+ * 2-layer: 10x, multilayer: 20x). */
+export function checkPcbBendRadius(
+  circuitJson: AnyCircuitElement[],
+): PcbPlacementError[] {
+  const boards = new Map(
+    circuitJson
+      .filter((element): element is PcbBoard => element.type === "pcb_board")
+      .map((board) => [board.pcb_board_id, board]),
+  )
+  const errors: PcbPlacementError[] = []
+  for (const bend of circuitJson) {
+    if (bend.type !== "pcb_bend") continue
+    const board = boards.get(bend.pcb_board_id)
+    if (!board) continue
+    const length = Math.hypot(
+      bend.end.x - bend.start.x,
+      bend.end.y - bend.start.y,
+    )
+    if (
+      !Number.isFinite(length) ||
+      length <= GEOMETRY_EPSILON ||
+      !Number.isFinite(bend.bend_angle) ||
+      Math.abs(bend.bend_angle) <= GEOMETRY_EPSILON ||
+      !Number.isFinite(bend.bend_radius)
+    )
+      continue
+    const minRadius = getMinBendRadius(board)
+    if (minRadius === undefined) continue
+    if (bend.bend_radius + GEOMETRY_EPSILON >= minRadius) continue
+    const layerLabel = `${board.num_layers}-layer`
+    const boardType = board.material === "flex" ? "flex board" : "board"
+    errors.push({
+      type: "pcb_placement_error",
+      pcb_placement_error_id: `bend_radius_${bend.pcb_bend_id}`,
+      error_type: "pcb_placement_error",
+      message: `PCB bend ${getReadableNameForElementId(circuitJson, bend.pcb_bend_id)} radius ${formatMm(bend.bend_radius)} mm is below the ${formatMm(minRadius)} mm minimum for a ${layerLabel} ${formatMm(board.thickness)} mm ${boardType}`,
+      subcircuit_id: bend.subcircuit_id,
+    })
+  }
+  return errors
+}
+
+/** Returns true when a component's board sag across the bend axis
+ * (span^2 / (8 * bend_radius)) stays within MAX_BEND_COMPONENT_SAG_MM and the
+ * bend radius meets the board's minimum bend radius. */
+function isComponentAllowedInBendZone(
+  component: PcbComponent,
+  bend: PcbBend,
+  board: PcbBoard,
+  tangent: Point,
+): boolean {
+  if (
+    !Number.isFinite(component.width) ||
+    !Number.isFinite(component.height) ||
+    component.width <= 0 ||
+    component.height <= 0
+  )
+    return false
+  const minRadius = getMinBendRadius(board)
+  if (
+    minRadius !== undefined &&
+    bend.bend_radius + GEOMETRY_EPSILON < minRadius
+  )
+    return false
+  // component.width and component.height are post-rotation world AABB dimensions.
+  const normalX = -tangent.y
+  const normalY = tangent.x
+  const spanAcrossBend =
+    Math.abs(normalX) * component.width + Math.abs(normalY) * component.height
+  const sag = (spanAcrossBend * spanAcrossBend) / (8 * bend.bend_radius)
+  return sag <= MAX_BEND_COMPONENT_SAG_MM + GEOMETRY_EPSILON
+}
 
 function getBendZones(circuitJson: AnyCircuitElement[]) {
   const boards = new Map(
@@ -144,6 +244,13 @@ export function checkPcbBendZonePlacement(
       copper.push({ element, boardId })
     }
   }
+  const components = new Map(
+    circuitJson
+      .filter(
+        (element): element is PcbComponent => element.type === "pcb_component",
+      )
+      .map((component) => [component.pcb_component_id, component]),
+  )
   const stiffeners = circuitJson.filter(
     (element): element is PcbStiffener => element.type === "pcb_stiffener",
   )
@@ -157,10 +264,19 @@ export function checkPcbBendZonePlacement(
       subcircuit_id: subcircuitId ?? bend.subcircuit_id,
     })
   }
-  for (const { bend, board, keepout } of zones) {
+  for (const { bend, board, tangent, keepout } of zones) {
     for (const { element, boardId } of copper) {
       if (boardId && boardId !== board.pcb_board_id) continue
       if (getPadToPadGap(element, keepout) <= GEOMETRY_EPSILON) {
+        if (element.type === "pcb_smtpad" && element.pcb_component_id) {
+          const component = components.get(element.pcb_component_id)
+          if (
+            component &&
+            isComponentAllowedInBendZone(component, bend, board, tangent)
+          ) {
+            continue
+          }
+        }
         report(getPrimaryId(element), bend, element.subcircuit_id)
       }
     }

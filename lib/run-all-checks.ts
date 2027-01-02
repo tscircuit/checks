@@ -32,6 +32,7 @@ import { checkPcbComponentOverlap } from "./check-pcb-components-overlap/checkPc
 import { checkPcbCourtyardOverKeepout } from "./check-pcb-courtyard-over-keepout"
 import { checkPcbCopperOverKeepout } from "./check-pcb-copper-over-keepout"
 import {
+  checkPcbBendRadius,
   checkPcbBendZonePlacement,
   checkPcbBendZoneTraces,
 } from "./check-pcb-bend-zones"
@@ -72,6 +73,7 @@ export async function runAllPlacementChecks(
       ],
     }),
     ...checkPcbCopperOverKeepout(circuitJson),
+    ...checkPcbBendRadius(circuitJson),
     ...checkPcbBendZonePlacement(circuitJson),
     ...checkPcbCourtyardOverKeepout(circuitJson),
     ...checkPcbComponentOverlap(circuitJson),

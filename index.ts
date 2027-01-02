@@ -16,6 +16,7 @@ export { checkPcbComponentOverCutout } from "./lib/check-pcb-component-over-cuto
 export { checkPcbCourtyardOverKeepout } from "./lib/check-pcb-courtyard-over-keepout"
 export { checkPcbCopperOverKeepout } from "./lib/check-pcb-copper-over-keepout"
 export {
+  checkPcbBendRadius,
   checkPcbBendZonePlacement,
   checkPcbBendZoneTraces,
 } from "./lib/check-pcb-bend-zones"
