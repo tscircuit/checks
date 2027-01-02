@@ -4,7 +4,7 @@ import type {
   SourcePowerInrushWarning,
 } from "circuit-json"
 import { readableName } from "./readable-name"
-import { getCapacitiveLoadCandidates } from "./get-capacitive-load-candidates"
+import { getInrushCurrentPaths } from "./get-inrush-current-paths"
 import { resolveRail } from "./resolve-rail"
 import { evaluate } from "./evaluate"
 import { describePath } from "./describe-path"
@@ -20,11 +20,8 @@ export function checkPowerInrush(
     )
   )
     return []
-  const {
-    capacitiveLoadCandidates,
-    groundedComponentsByNet,
-    sourceNetsByNetId,
-  } = getCapacitiveLoadCandidates(json)
+  const { inrushCurrentPaths, groundedComponentsByNet, sourceNetsByNetId } =
+    getInrushCurrentPaths(json)
   const warnings: SourcePowerInrushWarning[] = []
   const missing = new Map<Pin["net"], SourcePowerInrushWarning>()
   for (const {
@@ -34,7 +31,7 @@ export function checkPowerInrush(
     ground,
     setting,
     role,
-  } of capacitiveLoadCandidates) {
+  } of inrushCurrentPaths) {
     const from = resolveRail(sourceNetsByNetId.get(input))
     const to = resolveRail(sourceNetsByNetId.get(output))
     const path: PowerInrushPath = {

@@ -13,7 +13,7 @@ type Part = Extract<AnyCircuitElement, { type: "source_component" }>
 type ComponentId = SourceComponentBase["source_component_id"]
 type NetId = Pin["net"]
 type GroundedComponent = { part: Part; ground: NetId }
-type CapacitiveLoadCandidate = {
+type InrushCurrentPath = {
   input: NetId
   output: NetId
   device?: SourceComponentBase
@@ -22,7 +22,7 @@ type CapacitiveLoadCandidate = {
   role?: "limit" | "ramp"
 }
 
-export function getCapacitiveLoadCandidates(json: AnyCircuitElement[]) {
+export function getInrushCurrentPaths(json: AnyCircuitElement[]) {
   const db = cju(json)
   const graph = getSourcePortConnectivityMapFromCircuitJson(json)
   const omitted = new Set<ComponentId>()
@@ -62,7 +62,7 @@ export function getCapacitiveLoadCandidates(json: AnyCircuitElement[]) {
 
   const groundedComponentsByNet = new Map<NetId, GroundedComponent[]>()
   const hotPlug = new Set<NetId>()
-  const capacitiveLoadCandidates: CapacitiveLoadCandidate[] = []
+  const inrushCurrentPaths: InrushCurrentPath[] = []
   for (const part of parts) {
     if (omitted.has(part.source_component_id)) continue
     const terminals = pins.get(part.source_component_id) ?? []
@@ -110,7 +110,7 @@ export function getCapacitiveLoadCandidates(json: AnyCircuitElement[]) {
       pair[0].ground === sw.ground
         ? pair[0].part
         : undefined
-    capacitiveLoadCandidates.push({
+    inrushCurrentPaths.push({
       ...sw,
       device: part,
       setting,
@@ -124,10 +124,10 @@ export function getCapacitiveLoadCandidates(json: AnyCircuitElement[]) {
         resolveRail(sourceNetsByNetId.get(rail))?.max_charging_current !==
           undefined)
     )
-      capacitiveLoadCandidates.push({ input: rail, output: rail })
+      inrushCurrentPaths.push({ input: rail, output: rail })
   }
   return {
-    capacitiveLoadCandidates,
+    inrushCurrentPaths,
     groundedComponentsByNet,
     sourceNetsByNetId,
   }
