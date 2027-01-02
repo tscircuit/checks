@@ -333,7 +333,14 @@ function checkEachPcbPortConnectedToPcbTraces(
 
     if (islands.length > 1) {
       const netName = sourceNetNameById.get(sourceNetId)
-      const netDescription = netName ? `net [${netName}]` : "the same net"
+      const islandSummary = islands
+        .map((island) =>
+          island
+            .map((p) => getReadableNameForPort(circuitJson, p.pcb_port_id))
+            .join(", "),
+        )
+        .join(" | ")
+      const netLabel = netName ? `Net [${netName}]` : "Net"
       const portIds = candidatePorts.map((p) => p.pcb_port_id)
       const compIds = [
         ...new Set(
@@ -348,7 +355,7 @@ function checkEachPcbPortConnectedToPcbTraces(
         pcb_port_not_connected_error_id: `pcb_port_not_connected_error_net_${sourceNetId}`,
         pcb_port_ids: portIds,
         pcb_component_ids: compIds,
-        message: `Ports [${candidatePorts.map((p) => getReadableNameForPort(circuitJson, p.pcb_port_id)).join(", ")}] on ${netDescription} are not physically connected together (${islands.length} disconnected copper islands).`,
+        message: `${netLabel} has disconnected PCB copper: ${islandSummary}.`,
       })
     }
   }
