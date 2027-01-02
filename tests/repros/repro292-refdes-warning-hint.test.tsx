@@ -67,10 +67,12 @@ test("following the missing-refdes hint in a custom symbol", async () => {
     renderReferenceCase({ name: "MP3", label: suggestedPlaceholder }),
     renderReferenceCase({ name: "MP4", label: "{NAME}" }),
   ])
-  expect(cases.map((result) => result.warnings.length)).toEqual([1, 1, 1, 0])
-  expect(cases[0].warnings[0].message).toContain('name="{REFDES}"')
+  expect(cases.map((result) => result.warnings.length)).toEqual([1, 1, 0, 0])
+  expect(cases[0].warnings[0].message).toContain(
+    '<schematictext text="{REF}" />',
+  )
   expect(cases[1].symbolTexts).toEqual(["{REFDES}"])
-  expect(cases[2].symbolTexts).toEqual(["{REFDES}"])
+  expect(cases[2].symbolTexts).toEqual(["MP3"])
   expect(cases[3].symbolTexts).toEqual(["MP4"])
   const panels = cases.map((result, index) => {
     const title =
@@ -92,20 +94,17 @@ test("following the missing-refdes hint in a custom symbol", async () => {
   )
 })
 
-test.failing(
-  "following the warning advice clears the missing-refdes warning",
-  async () => {
-    const missingReference = await renderReferenceCase({ name: "MP1" })
-    const message = missingReference.warnings[0].message
-    const suggestedPlaceholder = getSuggestedPlaceholder(message)
-    expect(suggestedPlaceholder).toBeDefined()
+test("following the warning advice clears the missing-refdes warning", async () => {
+  const missingReference = await renderReferenceCase({ name: "MP1" })
+  const message = missingReference.warnings[0].message
+  const suggestedPlaceholder = getSuggestedPlaceholder(message)
+  expect(suggestedPlaceholder).toBeDefined()
 
-    const followingAdvice = await renderReferenceCase({
-      name: "MP1",
-      label: suggestedPlaceholder,
-    })
-    expect(followingAdvice.symbolTexts).toEqual(["MP1"])
-    expect(followingAdvice.warnings).toEqual([])
-    expect(message).toContain('<schematictext text="{REF}" />')
-  },
-)
+  const followingAdvice = await renderReferenceCase({
+    name: "MP1",
+    label: suggestedPlaceholder,
+  })
+  expect(followingAdvice.symbolTexts).toEqual(["MP1"])
+  expect(followingAdvice.warnings).toEqual([])
+  expect(message).toContain('<schematictext text="{REF}" />')
+})
