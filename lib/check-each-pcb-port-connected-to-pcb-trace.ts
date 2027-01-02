@@ -1,4 +1,8 @@
-import { getReadableNameForTrace } from "lib/util/get-readable-names"
+import {
+  getReadableNameForTrace,
+  getReadableNameForPort,
+  getReadableNameForElementId,
+} from "lib/util/get-readable-names"
 import { getTracePortLayerMismatches } from "./util/trace-port-layer-connectivity"
 import { createIndexedPcbConnectivityMap } from "lib/util/create-indexed-pcb-connectivity-map"
 import type {
@@ -10,12 +14,44 @@ import type {
 } from "circuit-json"
 import { addStartAndEndPortIdsIfMissing } from "./add-start-and-end-port-ids-if-missing"
 import {
+  findConnectedNetworks,
   getFullConnectivityMapFromCircuitJson,
+  getSourcePortConnectivityMapFromCircuitJson,
   type PcbConnectivityMap,
   type ConnectivityMap,
 } from "circuit-json-to-connectivity-map"
-import { getReadableNameForPort } from "./util/get-readable-names"
 import { getCopperPourConnectivity } from "./copper-pour-connectivity/get-copper-pour-connectivity"
+
+// A component may bridge distinct copper islands internally. Resolve only
+// those explicit links, without changing the shared PCB map for other checks.
+function getInternallyJoinedIslands(
+  circuitJson: AnyCircuitElement[],
+  ports: Map<string, PcbPort>,
+  copper: ConnectivityMap,
+) {
+  const links: string[][] = []
+  for (const element of circuitJson) {
+    const groups =
+      element.type === "source_component_internal_connection"
+        ? [element.source_port_ids]
+        : element.type === "source_component"
+          ? element.internally_connected_source_port_ids
+          : undefined
+    for (const group of groups ?? []) {
+      links.push(
+        group.map((id) => {
+          const port = ports.get(id)
+          return (port && copper.getNetConnectedToId(port.pcb_port_id)) ?? id
+        }),
+      )
+    }
+  }
+  const aliases = new Map<string, string>()
+  for (const islands of Object.values(findConnectedNetworks(links))) {
+    for (const island of islands) aliases.set(island, islands[0]!)
+  }
+  return aliases
+}
 
 function checkEachPcbPortConnectedToPcbTraces(
   circuitJson: AnyCircuitElement[],
@@ -72,6 +108,27 @@ function checkEachPcbPortConnectedToPcbTraces(
     sourceNets.map((sourceNet) => [sourceNet.source_net_id, sourceNet.name]),
   )
 
+  // Only the schematic can join net IDs. Using the full map here would
+  // also merge logically distinct nets that happen to touch on the PCB.
+  let sourceMap: ConnectivityMap | undefined
+  const attachedPortsByNet = new Map<
+    string,
+    { netId: string; ports: Set<PcbPort> }
+  >()
+  const collectPorts = (trace: SourceTrace, ports: PcbPort[]) => {
+    const netId = trace.connected_source_net_ids[0]
+    if (!netId) return
+    sourceMap ??= getSourcePortConnectivityMapFromCircuitJson(circuitJson)
+    // All net IDs on a source trace belong to the same logical network.
+    const key = sourceMap.getNetConnectedToId(netId) ?? netId
+    const group = attachedPortsByNet.get(key) ?? {
+      netId,
+      ports: new Set<PcbPort>(),
+    }
+    for (const port of ports) group.ports.add(port)
+    attachedPortsByNet.set(key, group)
+  }
+
   // Process each source trace
   for (const sourceTrace of sourceTraces) {
     const connectedSourcePortIds = sourceTrace.connected_source_port_ids
@@ -101,8 +158,9 @@ function checkEachPcbPortConnectedToPcbTraces(
                 sourceTrace.source_trace_id,
               ),
             )
-      if (
-        !reachesNet &&
+      if (reachesNet) {
+        collectPorts(sourceTrace, [pcbPort])
+      } else if (
         !getPourConnectivity().isPortConnectedToNet(
           pcbPort.pcb_port_id,
           sourceTrace.connected_source_net_ids,
@@ -170,8 +228,10 @@ function checkEachPcbPortConnectedToPcbTraces(
       ),
     )
 
-    if (
-      pcbTraceIds.length === 0 &&
+    if (pcbTraceIds.length > 0) {
+      // Separate stubs can share a source trace without sharing copper.
+      collectPorts(sourceTrace, pcbPortsInTrace)
+    } else if (
       !getPourConnectivity().arePortsConnected(
         pcbPortsInTrace.map((port) => port.pcb_port_id),
       )
@@ -195,6 +255,57 @@ function checkEachPcbPortConnectedToPcbTraces(
         })
       }
     }
+  }
+
+  const copper = pcbConnectivityMap.connMap
+  let aliases: Map<string, string> | undefined
+  for (const { netId, ports } of attachedPortsByNet.values()) {
+    if (ports.size < 2) continue
+    const portIds = Array.from(ports, (port) => port.pcb_port_id)
+    if (
+      copper.areAllIdsConnected(portIds) ||
+      getPourConnectivity().arePortsConnected(portIds)
+    )
+      continue
+
+    aliases ??= getInternallyJoinedIslands(
+      circuitJson,
+      sourcePortToPcbPort,
+      copper,
+    )
+    const islands = new Map<string, PcbPort[]>()
+    for (const port of ports) {
+      const id =
+        copper.getNetConnectedToId(port.pcb_port_id) ?? port.pcb_port_id
+      const key = aliases.get(id) ?? id
+      const group = islands.get(key) ?? []
+      group.push(port)
+      islands.set(key, group)
+    }
+    if (islands.size < 2) continue
+
+    const description = Array.from(islands.values(), (group) =>
+      group
+        .map((port) => getReadableNameForPort(circuitJson, port.pcb_port_id))
+        .join(", "),
+    ).join(" | ")
+    const name = sourceNetNameById.has(netId)
+      ? getReadableNameForElementId(circuitJson, netId)
+      : "unnamed net"
+    errors.push({
+      type: "pcb_port_not_connected_error",
+      error_type: "pcb_port_not_connected_error",
+      pcb_port_not_connected_error_id: `pcb_port_not_connected_error_net_${netId}`,
+      pcb_port_ids: portIds,
+      pcb_component_ids: [
+        ...new Set(
+          Array.from(ports, (port) => port.pcb_component_id).filter(
+            (id) => id !== undefined,
+          ),
+        ),
+      ],
+      message: `Net [${name}] has disconnected PCB copper: ${description}.`,
+    })
   }
 
   return errors
