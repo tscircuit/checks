@@ -9,6 +9,51 @@ import type {
 } from "circuit-json"
 import { getReadableNameForSourceTrace } from "lib/util/get-readable-names"
 
+// A compact wire -> via -> wire route omits the wire points at the via.
+// Give the width check and pad escape calculation the same in-layer segments,
+// keeping the via itself as a break between the two layers.
+function withViaWireEndpoints(trace: PcbTrace): PcbTrace {
+  if (!trace.route.some((point) => point.route_type === "via")) return trace
+  const route: PcbTrace["route"] = []
+  for (const [i, point] of trace.route.entries()) {
+    if (point.route_type !== "via") {
+      route.push(point)
+      continue
+    }
+    const incoming = trace.route[i - 1]
+    const outgoing = trace.route[i + 1]
+    const { x, y } = point
+    if (
+      incoming?.route_type === "wire" &&
+      incoming.layer === point.from_layer &&
+      (incoming.x !== x || incoming.y !== y)
+    ) {
+      route.push({
+        route_type: "wire",
+        x,
+        y,
+        layer: incoming.layer,
+        width: incoming.width,
+      })
+    }
+    route.push(point)
+    if (
+      outgoing?.route_type === "wire" &&
+      outgoing.layer === point.to_layer &&
+      (outgoing.x !== x || outgoing.y !== y)
+    ) {
+      route.push({
+        route_type: "wire",
+        x,
+        y,
+        layer: outgoing.layer,
+        width: outgoing.width,
+      })
+    }
+  }
+  return { ...trace, route }
+}
+
 export function checkSourceTracesMatchPcbTraceThickness(
   circuitJson: AnyCircuitElement[],
   {
@@ -57,7 +102,8 @@ export function checkSourceTracesMatchPcbTraceThickness(
         }
       | undefined
 
-    for (const relatedPcbTrace of relatedPcbTraces) {
+    for (const trace of relatedPcbTraces) {
+      const relatedPcbTrace = withViaWireEndpoints(trace)
       const neckdowns = getTraceEndpointNeckdownLengths(
         relatedPcbTrace,
         circuitJson,
