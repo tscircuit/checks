@@ -119,6 +119,43 @@ describe("checkSchematicComponentPortsOutsideBody", () => {
     )
   })
 
+  test("applying both suggested dimensions brings the pins inside", () => {
+    const circuitJson = createBoxWithPins({
+      ports: [
+        { x: -1.4, y: 0.602, side: "left", label: "IN" },
+        { x: -1.002, y: -1, side: "bottom", label: "OUT" },
+      ],
+    })
+
+    const [warning] = checkSchematicComponentPortsOutsideBody(circuitJson)
+    expect(warning.message).toBe(
+      "U1 has schematic pins outside its body (IN, OUT); increase schHeight to at least 1.21mm and increase schWidth to at least 2.01mm",
+    )
+
+    const box = circuitJson.find((e) => e.type === "schematic_component")!
+    box.size.height = Number(
+      warning.message.match(/schHeight to at least ([\d.]+)/)![1],
+    )
+    box.size.width = Number(
+      warning.message.match(/schWidth to at least ([\d.]+)/)![1],
+    )
+    expect(checkSchematicComponentPortsOutsideBody(circuitJson)).toHaveLength(0)
+  })
+
+  test("keeps a sufficient hundredth despite floating-point noise", () => {
+    const circuitJson = createBoxWithPins({
+      height: 0.4,
+      ports: [{ x: 1.4, y: -(0.1 + 0.2), side: "right", label: "CLK" }],
+    })
+    const source = circuitJson.find((e) => e.type === "source_component")!
+    source.name = ""
+
+    const [warning] = checkSchematicComponentPortsOutsideBody(circuitJson)
+    expect(warning.message).toBe(
+      "unnamed component has schematic pins outside its body (CLK); increase schHeight to at least 0.60mm",
+    )
+  })
+
   test("ignores explicit custom-symbol components", () => {
     const warnings = checkSchematicComponentPortsOutsideBody(
       createBoxWithPins({
