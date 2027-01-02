@@ -1,22 +1,14 @@
 import type { AnyCircuitElement } from "circuit-json"
 
 type DrcRecord = AnyCircuitElement & Record<string, unknown>
+type PcbPadPadClearanceErrorId = string
 
-/**
- * Removes generic pcb_trace_error records when a more specific pad-trace or
- * via-trace clearance error describes the same physical pair.
- *
- * The specific record is retained because it includes the measured and
- * required clearance. Trace-trace and all other generic errors are untouched.
- *
- * @deprecated Aggregate runners now classify trace-obstacle pairs as either
- * overlap or clearance before combining results, so they no longer need this
- * post-processing step. Kept for callers combining results from older checks.
- */
+/** Deduplicates trace-obstacle overlap/clearance pairs and repeated pad clearance IDs. */
 export const dedupePcbDrcErrors = <T extends AnyCircuitElement>(
   errors: T[],
 ): T[] => {
   const specificallyReportedPairIds = new Set<string>()
+  const seenPadPadClearanceErrorIds = new Set<PcbPadPadClearanceErrorId>()
 
   for (const error of errors as DrcRecord[]) {
     if (
@@ -42,6 +34,17 @@ export const dedupePcbDrcErrors = <T extends AnyCircuitElement>(
 
   return errors.filter((element) => {
     const error = element as DrcRecord
+    if (
+      error.type === "pcb_pad_pad_clearance_error" &&
+      typeof error.pcb_pad_pad_clearance_error_id === "string"
+    ) {
+      if (
+        seenPadPadClearanceErrorIds.has(error.pcb_pad_pad_clearance_error_id)
+      ) {
+        return false
+      }
+      seenPadPadClearanceErrorIds.add(error.pcb_pad_pad_clearance_error_id)
+    }
     return !(
       error.type === "pcb_trace_error" &&
       typeof error.pcb_trace_error_id === "string" &&

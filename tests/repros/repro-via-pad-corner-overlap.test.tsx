@@ -1,12 +1,15 @@
-import { normalizeFixtureSourcePorts } from "../fixtures/normalize-fixture-source-ports"
 import { expect, test } from "bun:test"
+import { cju } from "@tscircuit/circuit-json-util"
 import { convertCircuitJsonToPcbSvg } from "circuit-to-svg"
 import { Circuit } from "tscircuit"
 import { checkViaPadClearance } from "../../lib/check-via-pad-clearance"
+import { checkViasInPads } from "../../lib/check-vias-in-pads"
 import {
-  runAllRoutingChecks,
+  runAllChecks,
   runAllPlacementChecks,
+  runAllRoutingChecks,
 } from "../../lib/run-all-checks"
+import { normalizeFixtureSourcePorts } from "../fixtures/normalize-fixture-source-ports"
 
 const ManualViaPadCornerOverlap = ({
   overlapErrorCount,
@@ -57,7 +60,7 @@ const ManualViaPadCornerOverlap = ({
   </board>
 )
 
-test("issue #241: routing reports GND via copper overlapping the R1.pin1 SMD pad corner", async () => {
+test("issue #241: placement reports GND via copper overlapping the R1.pin1 SMD pad corner", async () => {
   const circuit = new Circuit({
     platform: {
       placementDrcChecksDisabled: true,
@@ -69,11 +72,21 @@ test("issue #241: routing reports GND via copper overlapping the R1.pin1 SMD pad
   const circuitJson = normalizeFixtureSourcePorts(circuit.getCircuitJson())
   const placementErrors = await runAllPlacementChecks(circuitJson)
   const viaPadOverlapErrors = checkViaPadClearance(circuitJson)
-  // Copper contact is still a short even when the drill is outside the pad.
-  expect(placementErrors).toEqual([])
+  expect(checkViasInPads(circuitJson)).toEqual([])
+  expect(placementErrors).toEqual(viaPadOverlapErrors)
   expect(await runAllRoutingChecks(circuitJson)).toEqual(
     expect.arrayContaining(viaPadOverlapErrors),
   )
+  const allClearanceErrors = cju(
+    await runAllChecks(circuitJson),
+  ).pcb_pad_pad_clearance_error.list()
+  expect(
+    allClearanceErrors.filter(
+      (error) =>
+        error.pcb_pad_pad_clearance_error_id ===
+        viaPadOverlapErrors[0]?.pcb_pad_pad_clearance_error_id,
+    ),
+  ).toHaveLength(1)
 
   const annotatedCircuit = new Circuit({
     platform: {
@@ -81,9 +94,7 @@ test("issue #241: routing reports GND via copper overlapping the R1.pin1 SMD pad
     },
   })
   annotatedCircuit.add(
-    <ManualViaPadCornerOverlap
-      overlapErrorCount={viaPadOverlapErrors.length}
-    />,
+    <ManualViaPadCornerOverlap overlapErrorCount={placementErrors.length} />,
   )
   await annotatedCircuit.renderUntilSettled()
 
@@ -91,7 +102,7 @@ test("issue #241: routing reports GND via copper overlapping the R1.pin1 SMD pad
     convertCircuitJsonToPcbSvg(
       [
         ...normalizeFixtureSourcePorts(annotatedCircuit.getCircuitJson()),
-        ...viaPadOverlapErrors,
+        ...placementErrors,
       ],
       {
         shouldDrawErrors: true,
@@ -100,5 +111,5 @@ test("issue #241: routing reports GND via copper overlapping the R1.pin1 SMD pad
     ),
   ).toMatchSvgSnapshot(import.meta.path)
 
-  expect(viaPadOverlapErrors).toHaveLength(1)
+  expect(placementErrors).toHaveLength(1)
 })
