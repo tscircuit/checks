@@ -4,7 +4,7 @@ import type {
   SourcePowerInrushWarning,
 } from "circuit-json"
 import { readableName } from "./readable-name"
-import { getChargingBanks } from "./get-charging-banks"
+import { getCapacitiveLoadCandidates } from "./get-capacitive-load-candidates"
 import { resolveRail } from "./resolve-rail"
 import { evaluate } from "./evaluate"
 import { describePath } from "./describe-path"
@@ -20,12 +20,23 @@ export function checkPowerInrush(
     )
   )
     return []
-  const { banks, shunts, nets } = getChargingBanks(json)
+  const {
+    capacitiveLoadCandidates,
+    groundedComponentsByNet,
+    sourceNetsByNetId,
+  } = getCapacitiveLoadCandidates(json)
   const warnings: SourcePowerInrushWarning[] = []
   const missing = new Map<Pin["net"], SourcePowerInrushWarning>()
-  for (const { input, output, device, ground, setting, role } of banks) {
-    const from = resolveRail(nets.get(input))
-    const to = resolveRail(nets.get(output))
+  for (const {
+    input,
+    output,
+    device,
+    ground,
+    setting,
+    role,
+  } of capacitiveLoadCandidates) {
+    const from = resolveRail(sourceNetsByNetId.get(input))
+    const to = resolveRail(sourceNetsByNetId.get(output))
     const path: PowerInrushPath = {
       input_source_net_id: from?.source_net_id,
       output_source_net_id: to?.source_net_id,
@@ -36,9 +47,9 @@ export function checkPowerInrush(
       capacitance: 0,
       capacitor_source_component_ids: [],
     }
-    for (const shunt of shunts.get(output) ?? []) {
-      if (ground && ground !== shunt.ground) continue
-      const { part } = shunt
+    for (const groundedComponent of groundedComponentsByNet.get(output) ?? []) {
+      if (ground && ground !== groundedComponent.ground) continue
+      const { part } = groundedComponent
       if (
         part.ftype !== "simple_capacitor" ||
         !Number.isFinite(part.capacitance) ||

@@ -12,8 +12,8 @@ import { resolveRail } from "./resolve-rail"
 type Part = Extract<AnyCircuitElement, { type: "source_component" }>
 type ComponentId = SourceComponentBase["source_component_id"]
 type NetId = Pin["net"]
-type Shunt = { part: Part; ground: NetId }
-type Bank = {
+type GroundedComponent = { part: Part; ground: NetId }
+type CapacitiveLoadCandidate = {
   input: NetId
   output: NetId
   device?: SourceComponentBase
@@ -22,7 +22,7 @@ type Bank = {
   role?: "limit" | "ramp"
 }
 
-export function getChargingBanks(json: AnyCircuitElement[]) {
+export function getCapacitiveLoadCandidates(json: AnyCircuitElement[]) {
   const db = cju(json)
   const graph = getSourcePortConnectivityMapFromCircuitJson(json)
   const omitted = new Set<ComponentId>()
@@ -37,13 +37,13 @@ export function getChargingBanks(json: AnyCircuitElement[]) {
   for (const part of parts)
     if (part.do_not_place) omitted.add(part.source_component_id)
   const grounds = new Set<NetId>()
-  const nets = new Map<NetId, SourceNet[]>()
+  const sourceNetsByNetId = new Map<NetId, SourceNet[]>()
   for (const rail of db.source_net.list() as SourceNet[]) {
     const net = graph.getNetConnectedToId(rail.source_net_id)
     if (!net) continue
-    const aliases = nets.get(net) ?? []
+    const aliases = sourceNetsByNetId.get(net) ?? []
     aliases.push(rail)
-    nets.set(net, aliases)
+    sourceNetsByNetId.set(net, aliases)
     if (rail.is_ground) grounds.add(net)
   }
   const pins = new Map<ComponentId, Pin[]>()
@@ -60,9 +60,9 @@ export function getChargingBanks(json: AnyCircuitElement[]) {
     if (port.provides_ground) grounds.add(net)
   }
 
-  const shunts = new Map<NetId, Shunt[]>()
+  const groundedComponentsByNet = new Map<NetId, GroundedComponent[]>()
   const hotPlug = new Set<NetId>()
-  const banks: Bank[] = []
+  const capacitiveLoadCandidates: CapacitiveLoadCandidate[] = []
   for (const part of parts) {
     if (omitted.has(part.source_component_id)) continue
     const terminals = pins.get(part.source_component_id) ?? []
@@ -79,9 +79,9 @@ export function getChargingBanks(json: AnyCircuitElement[]) {
       const ground = ends.find((n) => grounds.has(n))
       const rail = ends.find((n) => !grounds.has(n))
       if (!ground || !rail) continue
-      const group = shunts.get(rail) ?? []
+      const group = groundedComponentsByNet.get(rail) ?? []
       group.push({ part, ground })
-      shunts.set(rail, group)
+      groundedComponentsByNet.set(rail, group)
     }
   }
   const switched = new Set<NetId>()
@@ -101,7 +101,7 @@ export function getChargingBanks(json: AnyCircuitElement[]) {
       continue
     switched.add(sw.output)
     const control = sw.limit ?? sw.ramp
-    const pair = control ? shunts.get(control) : undefined
+    const pair = control ? groundedComponentsByNet.get(control) : undefined
     // A shared control pin cannot be modeled as a single setting component.
     const setting =
       control &&
@@ -110,20 +110,25 @@ export function getChargingBanks(json: AnyCircuitElement[]) {
       pair[0].ground === sw.ground
         ? pair[0].part
         : undefined
-    banks.push({
+    capacitiveLoadCandidates.push({
       ...sw,
       device: part,
       setting,
       role: sw.limit ? "limit" : "ramp",
     })
   }
-  for (const rail of shunts.keys()) {
+  for (const rail of groundedComponentsByNet.keys()) {
     if (
       !switched.has(rail) &&
       (hotPlug.has(rail) ||
-        resolveRail(nets.get(rail))?.max_charging_current !== undefined)
+        resolveRail(sourceNetsByNetId.get(rail))?.max_charging_current !==
+          undefined)
     )
-      banks.push({ input: rail, output: rail })
+      capacitiveLoadCandidates.push({ input: rail, output: rail })
   }
-  return { banks, shunts, nets }
+  return {
+    capacitiveLoadCandidates,
+    groundedComponentsByNet,
+    sourceNetsByNetId,
+  }
 }
