@@ -16,11 +16,12 @@ import type {
 } from "circuit-json"
 import { getReadableNameForElementId } from "./util/get-readable-names"
 import {
+  getRouteWidth,
   measureRoute,
   type RouteMeasurement,
   type RouteSegment,
 } from "./util/measure-route"
-import { capsuleIntervals, segmentSeparation } from "./util/check-route-spacing"
+import { spacingViolation } from "./util/check-route-spacing"
 
 const EPS = 1e-8
 export const hasSourceBusRoutingConstraints = (bus: SourceBus) =>
@@ -78,21 +79,29 @@ export function checkPcbRoutingConstraints(
     for (let i = 0; i < trace.route.length - 1; i++) {
       const p = trace.route[i]!,
         q = trace.route[i + 1]!
-      if (p.route_type === "through_pad" || q.route_type === "through_pad")
-        continue
-      const pl = p.route_type === "wire" ? p.layer : p.to_layer
-      const ql = q.route_type === "wire" ? q.layer : q.from_layer
-      const width = Math.max(
-        p.route_type === "wire" ? Math.max(p.width, p.end_width ?? p.width) : 0,
-        q.route_type === "wire" ? Math.max(q.width, q.end_width ?? q.width) : 0,
-      )
+      // Index the planar entries and exits at both pad boundaries.
+      const a = p.route_type === "through_pad" ? p.end : p
+      const b = q.route_type === "through_pad" ? q.start : q
+      const pl =
+        p.route_type === "through_pad"
+          ? p.end_layer
+          : p.route_type === "wire"
+            ? p.layer
+            : p.to_layer
+      const ql =
+        q.route_type === "through_pad"
+          ? q.start_layer
+          : q.route_type === "wire"
+            ? q.layer
+            : q.from_layer
+      const widths = getRouteWidth(trace, p, q)
       if (
         pl !== ql ||
-        width <= 0 ||
-        ![p.x, p.y, q.x, q.y, width].every(Number.isFinite)
+        widths.width <= 0 ||
+        ![a.x, a.y, b.x, b.y, widths.width].every(Number.isFinite)
       )
         continue
-      copper.push({ trace, segment: { a: p, b: q, layer: pl, width } })
+      copper.push({ trace, segment: { a, b, layer: pl, ...widths } })
     }
   }
   const index = copper.length ? new Flatbush(copper.length) : undefined
@@ -319,8 +328,8 @@ export function checkPcbRoutingConstraints(
             ? bus.pcb_trace_spacing
             : bus.pcb_spacing_to_other_signals
           if (spacing === undefined) continue
-          const required = separation(spacing, Math.max(a.width, b.width))
-          if (capsuleIntervals(a, b, required - EPS).length) {
+          const violation = spacingViolation(a, b, spacing, EPS)
+          if (violation) {
             const rule = internal
               ? "pcb_trace_spacing"
               : "pcb_spacing_to_other_signals"
@@ -330,8 +339,8 @@ export function checkPcbRoutingConstraints(
                   routing_rule: rule,
                   other_pcb_trace_id: trace.pcb_trace_id,
                   other_source_trace_id: otherId,
-                  actual_centerline_spacing: segmentSeparation(a, b),
-                  minimum_centerline_spacing: required,
+                  actual_centerline_spacing: violation.actual,
+                  minimum_centerline_spacing: violation.required,
                 },
                 `${getReadableNameForElementId(circuit, id)} falls below declared centreline spacing`,
                 id,

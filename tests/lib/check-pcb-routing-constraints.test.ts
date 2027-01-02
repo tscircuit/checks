@@ -199,6 +199,310 @@ test("centerline spacing uses the larger local width and includes equality", () 
     violations(circuit).filter((e) => e.routing_rule === "pcb_trace_spacing"),
   ).toHaveLength(2)
 })
+test("a later widening cannot change spacing along a narrow bus segment", () => {
+  const { circuit, a, b, bus } = fixture()
+  bus.max_length_skew = undefined
+  bus.max_length = undefined
+  bus.pcb_trace_spacing = { width_multiplier: 3 }
+  const end = circuit.find(
+    (p) => p.type === "pcb_port" && p.source_port_id === `${b.id}_b`,
+  )!
+  if (end.type === "pcb_port") end.x = 30
+  const wire = (x: number, width: number) =>
+    ({ route_type: "wire", x, y: 1, layer: "inner1", width }) as const
+
+  // DATA0 ends at x=20. DATA1 is narrow until x=25, well past DATA0.
+  b.trace.route = [wire(0, 0.1), wire(25, 0.6), wire(30, 0.6)]
+  expect(checkPcbRoutingConstraints(circuit)).toEqual([])
+  b.trace.route.splice(1, 0, wire(23, 0.1))
+  expect(checkPcbRoutingConstraints(circuit)).toEqual([])
+
+  // A genuinely wide parallel section must fail in both directions.
+  b.trace.route[0] = wire(0, 0.6)
+  const errors = violations(circuit)
+  expect(errors).toHaveLength(2)
+  for (const [member, other] of [
+    [a, b],
+    [b, a],
+  ] as const) {
+    expect(
+      errors.find((e) => e.source_trace_ids[0] === member.id),
+    ).toMatchObject({
+      routing_rule: "pcb_trace_spacing",
+      other_source_trace_id: other.id,
+      actual_centerline_spacing: expect.closeTo(1, 8),
+      minimum_centerline_spacing: expect.closeTo(1.8, 8),
+    })
+  }
+})
+test("external spacing uses a taper only on its own outgoing segment", () => {
+  const { circuit, bus } = fixture()
+  bus.pcb_spacing_to_other_signals = { width_multiplier: 3 }
+  const start = {
+    route_type: "via",
+    x: 0,
+    y: -1,
+    from_layer: "top",
+    to_layer: "inner1",
+  } as const
+  const taper = {
+    route_type: "wire",
+    x: 25,
+    y: -1,
+    layer: "inner1",
+    width: 0.1,
+    start_width: 0.1,
+    end_width: 0.6,
+    width_interpolation_mode: "linear",
+  } as const
+  const other: PcbTrace = {
+    type: "pcb_trace",
+    pcb_trace_id: "other",
+    route: [
+      start,
+      taper,
+      { route_type: "wire", x: 30, y: -1, layer: "inner1", width: 0.6 },
+    ],
+  }
+  circuit.push(other)
+  expect(checkPcbRoutingConstraints(circuit)).toEqual([])
+  other.route[1] = { ...taper, x: 5 }
+  // At x=20 the local width is 0.4 mm. The 0.6 mm end is 10 mm away.
+  const errors = violations(circuit)
+  expect(errors).toHaveLength(1)
+  expect(errors[0]).toMatchObject({
+    routing_rule: "pcb_spacing_to_other_signals",
+    other_pcb_trace_id: "other",
+    actual_centerline_spacing: expect.closeTo(1, 8),
+    minimum_centerline_spacing: expect.closeTo(1.2, 8),
+  })
+})
+test("interpolated wire endpoints contribute in both routing directions", () => {
+  const { circuit, bus, a, b } = fixture()
+  bus.pcb_trace_spacing = { width_multiplier: 3 }
+  b.trace.route_thickness_mode = "interpolated"
+  b.trace.route = [
+    { route_type: "wire", x: 0, y: 1, layer: "inner1", width: 0.1 },
+    { route_type: "wire", x: 20, y: 1, layer: "inner1", width: 0.6 },
+  ]
+  for (let i = 0; i < 2; i++) {
+    const errors = violations(circuit)
+    expect(errors).toHaveLength(2)
+    expect(errors.map((e) => e.source_trace_ids[0]).sort()).toEqual([
+      a.id,
+      b.id,
+    ])
+    for (const e of errors)
+      expect(e).toMatchObject({
+        routing_rule: "pcb_trace_spacing",
+        minimum_centerline_spacing: expect.closeTo(1.8, 8),
+      })
+    b.trace.route.reverse()
+  }
+})
+test("external spacing includes the approach and exit of a through-pad", () => {
+  const { circuit, bus } = fixture()
+  bus.pcb_spacing_to_other_signals = { width_multiplier: 3 }
+  const pad = {
+    route_type: "through_pad",
+    start: { x: 24, y: -1 },
+    end: { x: 25, y: -1 },
+    start_layer: "inner1",
+    end_layer: "bottom",
+    width: 0.6,
+  } as const
+  const wire = {
+    route_type: "wire",
+    x: 5,
+    y: -1,
+    layer: "inner1",
+    width: 0.1,
+  } as const
+  const other: PcbTrace = {
+    type: "pcb_trace",
+    pcb_trace_id: "other",
+    route: [
+      { route_type: "via", x: 0, y: -1, from_layer: "top", to_layer: "inner1" },
+      {
+        ...wire,
+        start_width: 0.1,
+        end_width: 0.6,
+        width_interpolation_mode: "linear",
+      },
+      pad,
+    ],
+  }
+  circuit.push(other)
+  const checkWide = (minimum: number) => {
+    const errors = violations(circuit)
+    expect(errors).toHaveLength(1)
+    expect(errors[0]).toMatchObject({
+      routing_rule: "pcb_spacing_to_other_signals",
+      other_pcb_trace_id: "other",
+      actual_centerline_spacing: expect.closeTo(1, 8),
+      minimum_centerline_spacing: expect.closeTo(minimum, 8),
+    })
+  }
+  checkWide(3 * (0.1 + (0.5 * 15) / 19))
+  // The wide pad is not itself a wire on either layer.
+  other.route = [wire, pad]
+  expect(checkPcbRoutingConstraints(circuit)).toEqual([])
+  other.route = [pad, { ...wire, layer: "bottom", width: 0.6 }]
+  expect(checkPcbRoutingConstraints(circuit)).toEqual([])
+  other.route = [
+    {
+      ...pad,
+      start: pad.end,
+      end: pad.start,
+      start_layer: "bottom",
+      end_layer: "inner1",
+    },
+    { ...wire, width: 0.6 },
+  ]
+  checkWide(1.8)
+})
+test("interpolated spacing is local and invariant under a collinear split", () => {
+  const { circuit, b, bus } = fixture()
+  bus.max_length_skew = undefined
+  bus.max_length = undefined
+  bus.pcb_trace_spacing = { width_multiplier: 3 }
+  for (const p of circuit)
+    if (p.type === "pcb_port" && p.source_port_id === `${b.id}_b`) p.x = 100
+  const wire = (x: number) =>
+    ({
+      route_type: "wire",
+      x,
+      y: 1,
+      layer: "inner1",
+      width: 0.1 + x / 200,
+    }) as const
+  b.trace.route_thickness_mode = "interpolated"
+  // The neighbouring trace ends at 20, where the requirement is only 0.6.
+  for (const xs of [
+    [0, 100],
+    [100, 0],
+    [0, 25, 100],
+    [100, 25, 0],
+  ]) {
+    b.trace.route = xs.map(wire)
+    expect(checkPcbRoutingConstraints(circuit)).toEqual([])
+  }
+})
+
+test("a distant taper end cannot inflate a narrow approach", () => {
+  const { circuit, bus } = fixture()
+  bus.pcb_spacing_to_other_signals = { width_multiplier: 3 }
+  const wire = (x: number, width: number) =>
+    ({ route_type: "wire", x, y: -1, layer: "inner1", width }) as const
+  for (const mode of ["linear", "quadratic"] as const) {
+    const other: PcbTrace = {
+      type: "pcb_trace",
+      pcb_trace_id: "other",
+      route: [
+        {
+          ...wire(19, 0.1),
+          start_width: 0.1,
+          end_width: 0.6,
+          width_interpolation_mode: mode,
+        },
+        wire(30, 0.6),
+      ],
+    }
+    expect(checkPcbRoutingConstraints([...circuit, other])).toEqual([])
+  }
+})
+
+test("a varying width can violate spacing between safe endpoints", () => {
+  const { circuit, bus } = fixture()
+  bus.pcb_spacing_to_other_signals = { width_multiplier: 3 }
+  const wire = (x: number, width: number) =>
+    ({ route_type: "wire", x, y: -1, layer: "inner1", width }) as const
+  for (const [mode, x, small, large] of [
+    ["linear", 20, 0.3, 0.7],
+    ["quadratic", 19, 0.28, 0.73],
+  ] as const) {
+    for (const reverse of [false, true]) {
+      const first = reverse ? wire(22, large) : wire(x, small)
+      const last = reverse ? wire(x, small) : wire(22, large)
+      const other: PcbTrace = {
+        type: "pcb_trace",
+        pcb_trace_id: "other",
+        route: [
+          {
+            ...first,
+            start_width: first.width,
+            end_width: last.width,
+            width_interpolation_mode: mode,
+          },
+          last,
+        ],
+      }
+      const errors = violations([...circuit, other])
+      expect(errors).toHaveLength(1)
+      const e = errors[0]!
+      if (e.routing_rule !== "pcb_spacing_to_other_signals")
+        throw new Error("Expected an external spacing error")
+      // Nearest projection on DATA0 is its endpoint at x=20. Recover
+      // the horizontal offset from the diagnostic's Euclidean distance.
+      const distance = e.actual_centerline_spacing
+      expect(distance).toBeGreaterThan(1)
+      expect(distance).toBeLessThan(Math.sqrt(5))
+      const t = (20 + Math.sqrt(distance ** 2 - 1) - x) / (22 - x)
+      const width = small + (large - small) * (mode === "linear" ? t : t * t)
+      expect(distance).toBeLessThan(e.minimum_centerline_spacing)
+      expect(e.minimum_centerline_spacing).toBeCloseTo(3 * width, 8)
+    }
+  }
+})
+test("a repeated route vertex is not a wide run beside a tapered wire", () => {
+  const { circuit, bus, a } = fixture()
+  bus.pcb_spacing_to_other_signals = { width_multiplier: 3 }
+  a.trace.route_thickness_mode = "interpolated"
+  a.trace.route = [
+    { route_type: "wire", x: 0, y: 0, layer: "inner1", width: 0.1 },
+    { route_type: "wire", x: 20, y: 0, layer: "inner1", width: 0.12 },
+  ]
+  const wire = (x: number, width: number) =>
+    ({ route_type: "wire", x, y: -1, layer: "inner1", width }) as const
+  const other: PcbTrace = {
+    type: "pcb_trace",
+    pcb_trace_id: "other",
+    route: [wire(0, 0.6), wire(0, 0.1), wire(20, 0.1)],
+  }
+  expect(checkPcbRoutingConstraints([...circuit, other])).toEqual([])
+  other.route[1] = wire(1, 0.1)
+  expect(violations([...circuit, other])).toHaveLength(1)
+})
+test("spacing allows tangency at an interior taper point", () => {
+  const { circuit, bus } = fixture()
+  bus.pcb_spacing_to_other_signals = { width_multiplier: 3 }
+  // With u=x-20, required²-u² reaches its maximum at u=0.84375 for
+  // the linear taper and u=0.5 for the quadratic taper.
+  for (const [mode, x, small, large, gap] of [
+    ["linear", 20, 0.3, 0.7, 1.125],
+    ["quadratic", 19, 0.95 / 3, 2.15 / 3, Math.sqrt(21) / 4],
+  ] as const) {
+    const at = (y: number): PcbTrace => ({
+      type: "pcb_trace",
+      pcb_trace_id: "other",
+      route: [
+        {
+          route_type: "wire",
+          x,
+          y,
+          layer: "inner1",
+          width: small,
+          start_width: small,
+          end_width: large,
+          width_interpolation_mode: mode,
+        },
+        { route_type: "wire", x: 22, y, layer: "inner1", width: large },
+      ],
+    })
+    expect(checkPcbRoutingConstraints([...circuit, at(-gap)])).toEqual([])
+    expect(violations([...circuit, at(-gap + 1e-6)])).toHaveLength(1)
+  }
+})
 test("pair partners are excluded from internal and external bus spacing", () => {
   const { circuit, bus, a, b } = fixture()
   bus.pcb_trace_spacing = 2
