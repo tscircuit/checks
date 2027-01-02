@@ -71,17 +71,27 @@ function checkEachPcbPortConnectedToPcbTraces(
   const sourceNetNameById = new Map(
     sourceNets.map((sourceNet) => [sourceNet.source_net_id, sourceNet.name]),
   )
+  const splitPourConnections =
+    circuitJson.filter((e) => e.type === "pcb_copper_pour" && e.source_net_id)
+      .length > 1
+      ? getPourConnectivity().getSplitPourConnections()
+      : undefined
+  const reportedPorts = new Set<PcbPort["pcb_port_id"]>()
 
   // Process each source trace
   for (const sourceTrace of sourceTraces) {
     const connectedSourcePortIds = sourceTrace.connected_source_port_ids
 
-    if (
-      connectedSourcePortIds.length === 1 &&
-      sourceTrace.connected_source_net_ids.length > 0
-    ) {
-      const pcbPort = sourcePortToPcbPort.get(connectedSourcePortIds[0])
+    // A pad may be assigned to the net directly, through a via, or both.
+    const namedPorts = sourceTrace.connected_source_net_ids?.length
+      ? connectedSourcePortIds
+      : []
+    for (const sourcePortId of namedPorts) {
+      const pcbPort = sourcePortToPcbPort.get(sourcePortId)
       if (!pcbPort) continue
+      const pourConnected = splitPourConnections?.get(pcbPort.pcb_port_id)
+      if (namedPorts.length > 1 && pourConnected === undefined) continue
+      if (pourConnected || reportedPorts.has(pcbPort.pcb_port_id)) continue
 
       const connectedPcbTraces = pcbConnectivityMap.getAllTracesConnectedToPort(
         pcbPort.pcb_port_id,
@@ -102,12 +112,13 @@ function checkEachPcbPortConnectedToPcbTraces(
               ),
             )
       if (
-        !reachesNet &&
+        (pourConnected === false || !reachesNet) &&
         !getPourConnectivity().isPortConnectedToNet(
           pcbPort.pcb_port_id,
           sourceTrace.connected_source_net_ids,
         )
       ) {
+        if (pourConnected === false) reportedPorts.add(pcbPort.pcb_port_id)
         const connectedNetNames = sourceTrace.connected_source_net_ids
           .map((sourceNetId) => sourceNetNameById.get(sourceNetId))
           .filter((name): name is string => Boolean(name))
@@ -124,11 +135,12 @@ function checkEachPcbPortConnectedToPcbTraces(
           pcb_component_ids: pcbPort.pcb_component_id
             ? [pcbPort.pcb_component_id]
             : [],
-          pcb_port_not_connected_error_id: `pcb_port_not_connected_error_trace_${sourceTrace.source_trace_id}`,
+          pcb_port_not_connected_error_id:
+            namedPorts.length === 1
+              ? `pcb_port_not_connected_error_trace_${sourceTrace.source_trace_id}`
+              : `pcb_port_not_connected_error_trace_${sourceTrace.source_trace_id}_${pcbPort.pcb_port_id}`,
         })
       }
-
-      continue
     }
 
     // Skip traces with less than 2 ports (nothing to connect)
