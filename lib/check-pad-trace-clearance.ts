@@ -51,7 +51,7 @@ export function checkPadTraceClearance(
   for (const segment of segments) {
     const nearbyPads = spatialIndex.getObjectsInBounds(
       getCollidableBounds(segment),
-      minClearance! + segment.thickness / 2,
+      minClearance,
     )
 
     for (const pad of nearbyPads) {
