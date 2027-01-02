@@ -53,20 +53,32 @@ const renderReferenceCase = async ({
 const escapeSvgText = (text: string) =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
 
-test("the missing-refdes hint recommends an unresolved placeholder", async () => {
+const getSuggestedPlaceholder = (message: string) =>
+  message.match(/(?:name|text)="([^"]+)"/)?.[1]
+
+test("following the missing-refdes hint in a custom symbol", async () => {
+  const missingReference = await renderReferenceCase({ name: "MP1" })
+  const suggestedPlaceholder = getSuggestedPlaceholder(
+    missingReference.warnings[0].message,
+  )
   const cases = await Promise.all([
-    renderReferenceCase({ name: "MP1" }),
+    Promise.resolve(missingReference),
     renderReferenceCase({ name: "MP2", label: "{REFDES}" }),
-    renderReferenceCase({ name: "MP3", label: "{REF}" }),
+    renderReferenceCase({ name: "MP3", label: suggestedPlaceholder }),
     renderReferenceCase({ name: "MP4", label: "{NAME}" }),
   ])
-  expect(cases.map((result) => result.warnings.length)).toEqual([1, 1, 0, 0])
+  expect(cases.map((result) => result.warnings.length)).toEqual([1, 1, 1, 0])
   expect(cases[0].warnings[0].message).toContain('name="{REFDES}"')
   expect(cases[1].symbolTexts).toEqual(["{REFDES}"])
-  expect(cases[2].symbolTexts).toEqual(["MP3"])
+  expect(cases[2].symbolTexts).toEqual(["{REFDES}"])
   expect(cases[3].symbolTexts).toEqual(["MP4"])
   const panels = cases.map((result, index) => {
-    const title = result.label ? `text="${result.label}"` : "No reference text"
+    const title =
+      index === 2
+        ? `Warning advice: text="${result.label}"`
+        : result.label
+          ? `text="${result.label}"`
+          : "No reference text"
     const status = `${result.name}: ${result.warnings.length} missing-refdes warning${result.warnings.length === 1 ? "" : "s"}`
     const drawing = convertCircuitJsonToSchematicSvg(result.circuitJson, {
       width: 300,
@@ -79,3 +91,21 @@ test("the missing-refdes hint recommends an unresolved placeholder", async () =>
     import.meta.path,
   )
 })
+
+test.failing(
+  "following the warning advice clears the missing-refdes warning",
+  async () => {
+    const missingReference = await renderReferenceCase({ name: "MP1" })
+    const message = missingReference.warnings[0].message
+    const suggestedPlaceholder = getSuggestedPlaceholder(message)
+    expect(suggestedPlaceholder).toBeDefined()
+
+    const followingAdvice = await renderReferenceCase({
+      name: "MP1",
+      label: suggestedPlaceholder,
+    })
+    expect(followingAdvice.symbolTexts).toEqual(["MP1"])
+    expect(followingAdvice.warnings).toEqual([])
+    expect(message).toContain('<schematictext text="{REF}" />')
+  },
+)
