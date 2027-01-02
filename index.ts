@@ -18,6 +18,7 @@ export { checkPcbCopperOverKeepout } from "./lib/check-pcb-copper-over-keepout"
 export {
   checkPcbBendZonePlacement,
   checkPcbBendZoneTraces,
+  checkPcbBendRadius,
 } from "./lib/check-pcb-bend-zones"
 export { checkSameNetViaSpacing } from "./lib/check-same-net-via-spacing"
 export { checkDifferentNetViaSpacing } from "./lib/check-different-net-via-spacing"
