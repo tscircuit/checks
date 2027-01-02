@@ -81,10 +81,21 @@ test("switching 613.1 µF onto VMOTOR without a declared charging budget", async
   await circuit.renderUntilSettled()
   const json = normalizeFixtureSourcePorts(circuit.getCircuitJson())
   const warnings = (await runAllNetlistChecks(json)).filter(
-    ({ type }: { type: string }) => type === "source_power_inrush_warning",
+    (result) => result.type === "source_power_inrush_warning",
   )
-  // Reproduction: the netlist pass currently misses this switched bank.
-  expect(warnings).toHaveLength(0)
+  expect(warnings).toHaveLength(1)
+  const [warning] = warnings
+  expect(warning.message).toContain(
+    "VMOTOR has 613.1 µF behind U11. R142 sets a nominal 3.63 A",
+  )
+  expect(warning.message).toContain(
+    "Set nominalVoltage and maxChargingCurrent on PD_LOAD",
+  )
+  const [path] = warning.paths
+  expect(path.capacitor_source_component_ids).toHaveLength(9)
+  expect(path.capacitance).toBeCloseTo(613.1e-6, 10)
+  expect(path.nominal_current_limit).toBeCloseTo(3.63, 2)
+  expect(path.estimated_charging_current).toBeUndefined()
   expect(
     convertCircuitJsonToSchematicSvg([
       ...json,
