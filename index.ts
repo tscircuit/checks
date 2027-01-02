@@ -19,6 +19,7 @@ export {
   checkPcbBendZonePlacement,
   checkPcbBendZoneTraces,
 } from "./lib/check-pcb-bend-zones"
+export { checkPcbMinBendRadius } from "./lib/check-pcb-bend-radius"
 export { checkSameNetViaSpacing } from "./lib/check-same-net-via-spacing"
 export { checkDifferentNetViaSpacing } from "./lib/check-different-net-via-spacing"
 export { checkSourceTracesMatchPcbTraceThickness } from "./lib/check-source-traces-match-pcb-trace-thickness"
